@@ -1,35 +1,170 @@
-// Sem WHITESPACE implícito: espaços e quebras fazem parte da linguagem.
-document = { SOI ~ blank* ~ contract ~ states? ~ variables? ~ functions ~ EOI }
-contract = { "contrato:" ~ sp ~ identifier ~ end }
-states = { "estados:" ~ end ~ state+ }
-state = { "  - " ~ identifier ~ end }
+// =============================================================================
+// Gramática do Contrato Simples (PEG / Pest)
+// =============================================================================
+
+// -----------------------------------------------------------------------------
+// Documento
+// -----------------------------------------------------------------------------
+
+document = { SOI ~ blank* ~ contract ~ (states ~ transition_rules?)? ~ variables? ~ functions ~ EOI }
+
+// Seções de topo
+// -----------------------------------------------------------------------------
+
+contract  = { "contrato:" ~ sp ~ identifier ~ end }
+
+states    = { "estados:" ~ end ~ state+ }
+state     = { i2 ~ "- " ~ identifier ~ end }
+
+transition_rules = { "regras_de_transicao:" ~ end ~ transition_rule+ }
+transition_rule = {
+    i2 ~ "- chegar a " ~ identifier
+       ~ " exige origem " ~ identifier
+       ~ " e chamador " ~ identifier ~ end
+}
+
 variables = { "variaveis:" ~ end ~ variable+ }
-variable = { "  " ~ identifier ~ ":" ~ sp ~ kind ~ sp ~ "=" ~ sp ~ value ~ end }
-functions = { "funcoes:" ~ end ~ function+ }
-function = { "  " ~ identifier ~ ":" ~ end ~ guard? ~ return_type? ~ "    passos:" ~ end ~ action+ }
-guard = { "    quando:" ~ sp ~ identifier ~ end }
-return_type = { "    retorna:" ~ sp ~ kind ~ end }
-action = { "      - " ~ (assign | add | subtract | require | transfer | transition | return_value) ~ end }
-assign = { "definir " ~ identifier ~ " como " ~ value }
-add = { "somar " ~ value ~ " em " ~ identifier }
-subtract = { "subtrair " ~ value ~ " de " ~ identifier }
-require = { "exigir " ~ value ~ (" " ~ comparator ~ " " ~ value)? }
-comparator = { "maior ou igual a" | "menor ou igual a" | "maior que" | "menor que" | "igual a" | "diferente de" }
-transfer = { "transferir " ~ value ~ " para " ~ value }
-transition = { "mudar para " ~ identifier }
+variable  = { i2 ~ identifier ~ ":" ~ sp ~ kind ~ sp ~ "=" ~ sp ~ value ~ end }
+
+// Funções
+// -----------------------------------------------------------------------------
+
+functions   = { "funcoes:" ~ end ~ function+ }
+function    = {
+    i2 ~ identifier ~ ":" ~ end
+      ~ guard?
+      ~ authorization?
+      ~ parameters?
+      ~ return_type?
+      ~ i4 ~ "passos:" ~ end
+      ~ action+
+}
+
+guard       = { i4 ~ "quando:" ~ sp ~ identifier ~ end }
+authorization = { i4 ~ "somente:" ~ sp ~ identifier ~ end }
+return_type = { i4 ~ "retorna:" ~ sp ~ kind ~ end }
+
+parameters   = { i4 ~ "parametros:" ~ end ~ parameter+ }
+parameter   = { i6 ~ "- " ~ identifier ~ ":" ~ sp ~ kind ~ end }
+
+// -----------------------------------------------------------------------------
+
+
+action        = { i6 ~ "- " ~ (line_command ~ end | block_command) }
+nested_action = { i8 ~ "- " ~ line_command ~ end }
+
+line_command = {
+    assign
+  | add
+  | subtract
+  | require
+  | transfer
+  | transition
+  | return_value
+}
+
+block_command = { if_block | while_block }
+
+// -----------------------------------------------------------------------------
+// Blocos de controle
+//
+// Forma aceita:
+//       - se cond:
+//         - ...
+//       senao:
+//         - ...
+// -----------------------------------------------------------------------------
+
+if_block = {
+    "se " ~ condition ~ ":" ~ end
+      ~ nested_action+
+      ~ else_block?
+}
+
+else_block = {
+    i6 ~ "senao:" ~ end
+      ~ nested_action+
+}
+
+while_block = {
+    "enquanto " ~ condition ~ ":" ~ end
+      ~ nested_action+
+}
+
+// -----------------------------------------------------------------------------
+// Comandos de uma linha
+// -----------------------------------------------------------------------------
+
+assign       = { "definir " ~ identifier ~ " como " ~ value }
+add          = { "somar " ~ value ~ " em " ~ identifier }
+subtract     = { "subtrair " ~ value ~ " de " ~ identifier }
+require      = { "exigir " ~ condition }
+transfer     = { "transferir " ~ value ~ " para " ~ value }
+transition   = { "mudar para " ~ identifier }
 return_value = { "retornar " ~ value }
-kind = @{ ("numero" | "texto" | "logico" | "endereco") ~ !ident_char }
+
+// -----------------------------------------------------------------------------
+// Condições
+// -----------------------------------------------------------------------------
+
+condition = { value ~ (" " ~ comparator ~ " " ~ value)? }
+
+comparator = {
+    "maior ou igual a"
+  | "menor ou igual a"
+  | "maior que"
+  | "menor que"
+  | "igual a"
+  | "diferente de"
+}
+
+// -----------------------------------------------------------------------------
+// Tipos e valores
+// -----------------------------------------------------------------------------
+
+kind  = @{ ("numero" | "texto" | "logico" | "endereco") ~ !ident_char }
 value = _{ string | boolean | number | identifier }
+
 boolean = @{ ("verdadeiro" | "falso") ~ !ident_char }
-number = @{ ("0" | ASCII_NONZERO_DIGIT ~ ASCII_DIGIT*) ~ !ident_char }
-string = @{ "\"" ~ ("\\" ~ ("\"" | "\\" | "n" | "r" | "t") | !("\"" | "\\" | control) ~ ANY)* ~ "\"" }
+number  = @{ ("0" | ASCII_NONZERO_DIGIT ~ ASCII_DIGIT*) ~ !ident_char }
+string  = @{
+    "\""
+      ~ ("\\" ~ ("\"" | "\\" | "n" | "r" | "t") | !("\"" | "\\" | control) ~ ANY)*
+      ~ "\""
+}
 control = _{ '\u{0000}'..'\u{001F}' }
+
+// -----------------------------------------------------------------------------
+// Identificadores e palavras reservadas
+// -----------------------------------------------------------------------------
+
 identifier = @{ !(reserved ~ !ident_char) ~ (ASCII_ALPHA | "_") ~ ident_char* }
 ident_char = _{ ASCII_ALPHANUMERIC | "_" }
-// Escolha ordenada: palavras que são prefixo de outras ("retorna" de "retornar") vêm depois.
-reserved = _{ "contrato" | "estados" | "variaveis" | "funcoes" | "quando" | "retornar" | "retorna" | "passos" | "definir" | "como" | "somar" | "em" | "subtrair" | "exigir" | "transferir" | "mudar" | "numero" | "texto" | "logico" | "endereco" | "verdadeiro" | "falso" }
-sp = _{ " "+ }
+
+// Escolha ordenada: formas mais longas antes das prefixos
+// (retornar > retorna, senao > se).
+reserved = _{
+    // seções
+    "contrato" | "estados" | "regras_de_transicao" | "variaveis" | "funcoes" | "parametros" | "passos"
+    // cabeçalhos de função
+  | "quando" | "somente" | "retornar" | "retorna"
+    // comandos
+  | "definir" | "como" | "somar" | "em" | "subtrair" | "exigir"
+  | "transferir" | "mudar" | "senao" | "enquanto" | "se"
+    // tipos e literais
+  | "numero" | "texto" | "logico" | "endereco" | "verdadeiro" | "falso"
+}
+
+// -----------------------------------------------------------------------------
+// Espaço em branco, comentários e indentação
+// -----------------------------------------------------------------------------
+
+sp      = _{ " "+ }
+i2      = _{ "  " }
+i4      = _{ "    " }
+i6      = _{ "      " }
+i8      = _{ "        " }
 comment = _{ "#" ~ (!("\n" | "\r") ~ ANY)* }
 newline = _{ "\r\n" | "\n" }
-blank = _{ " "* ~ comment? ~ newline }
-end = _{ " "* ~ comment? ~ newline ~ blank* }
+blank   = _{ " "* ~ comment? ~ newline }
+end     = _{ " "* ~ comment? ~ newline ~ blank* }

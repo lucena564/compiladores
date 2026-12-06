@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use crate::{
-    ast::{Command, Comparator, Condition, Contract, Function, Span, Type, Value},
+    ast::{Action, Command, Comparator, Condition, Contract, Function, Span, Type, Value},
     symbol_table::SymbolTable,
 };
 
@@ -87,13 +87,7 @@ pub fn verify_ir(contract: &Contract) -> Result<(), Vec<IRError>> {
     }
 }
 
-fn verify_function(
-    function: &Function,
-    symbols: &SymbolTable,
-    errors: &mut Vec<IRError>,
-) {
-    let mut has_return = false;
-
+fn verify_function(function: &Function, symbols: &SymbolTable, errors: &mut Vec<IRError>) {
     if let Some(estado) = &function.quando {
         if !symbols.contains_state(estado) {
             errors.push(IRError::from_span(
@@ -103,39 +97,77 @@ fn verify_function(
         }
     }
 
-    for action in &function.passos {
+    if let Some(chamador) = &function.somente {
+        if symbols.lookup(chamador) != Some(&Type::Endereco) {
+            errors.push(IRError::from_span(
+                &function.origem,
+                format!("'somente' exige uma variável do contrato do tipo endereco: '{chamador}'"),
+            ));
+        }
+    }
+
+    let mut escopo = symbols.clone();
+    for parametro in &function.parametros {
+        if escopo
+            .insert(&parametro.nome, parametro.tipo.clone())
+            .is_err()
+        {
+            errors.push(IRError::from_span(
+                &parametro.origem,
+                format!("parâmetro '{}' já existe no escopo", parametro.nome),
+            ));
+        }
+    }
+    verify_actions(&function.passos, function, symbols, &escopo, errors);
+    if function.retorna.is_some() && !tem_retorno(&function.passos) {
+        errors.push(IRError::from_span(
+            &function.origem,
+            format!(
+                "função '{}' declara um retorno, mas há caminho sem comando retornar",
+                function.nome
+            ),
+        ));
+    }
+}
+
+fn tem_retorno(passos: &[Action]) -> bool {
+    passos.iter().any(|action| match &action.comando {
+        Command::Retornar { .. } => true,
+        Command::Se { entao, senao, .. } => tem_retorno(entao) && tem_retorno(senao),
+        _ => false,
+    })
+}
+
+fn verify_actions(
+    passos: &[Action],
+    function: &Function,
+    symbols: &SymbolTable,
+    escopo: &SymbolTable,
+    errors: &mut Vec<IRError>,
+) {
+    for action in passos {
         match &action.comando {
             Command::Definir { destino, valor } => {
                 let Some(destination_type) = symbols.lookup(destino) else {
                     errors.push(IRError::from_span(
                         &action.origem,
-                        format!(
-                            "variável '{}' não foi declarada",
-                            destino
-                        ),
+                        format!("variável '{}' não foi declarada", destino),
                     ));
                     continue;
                 };
 
-                if let Err(error) = verify_value_type(
-                    valor,
-                    destination_type,
-                    symbols,
-                    &action.origem,
-                ) {
+                if let Err(error) =
+                    verify_value_type(valor, destination_type, escopo, &action.origem)
+                {
                     errors.push(error);
                 }
             }
 
-            Command::Somar { destino, valor }
-            | Command::Subtrair { destino, valor } => {
+            Command::Somar { destino, valor } | Command::Subtrair { destino, valor } => {
                 let Some(destination_type) = symbols.lookup(destino) else {
                     errors.push(IRError::from_span(
                         &action.origem,
-                        format!(
-                            "variável '{}' não foi declarada",
-                            destino
-                        ),
+                        format!("variável '{}' não foi declarada", destino),
                     ));
                     continue;
                 };
@@ -150,34 +182,34 @@ fn verify_function(
                     ));
                 }
 
-                if let Err(error) = verify_value_type(
-                    valor,
-                    &Type::Numero,
-                    symbols,
-                    &action.origem,
-                ) {
+                if let Err(error) = verify_value_type(valor, &Type::Numero, escopo, &action.origem)
+                {
                     errors.push(error);
                 }
             }
 
             Command::Exigir { condicao } => {
-                if let Err(error) =
-                    verify_condition(condicao, symbols, &action.origem)
-                {
+                if let Err(error) = verify_condition(condicao, escopo, &action.origem) {
                     errors.push(error);
                 }
             }
 
+            Command::Se {
+                condicao,
+                entao,
+                senao,
+            } => {
+                if let Err(error) = verify_condition(condicao, escopo, &action.origem) {
+                    errors.push(error);
+                }
+                verify_actions(entao, function, symbols, escopo, errors);
+                verify_actions(senao, function, symbols, escopo, errors);
+            }
+
             Command::Transferir { valor, destino } => {
-                for (value, expected) in
-                    [(valor, Type::Numero), (destino, Type::Endereco)]
-                {
-                    if let Err(error) = verify_value_type(
-                        value,
-                        &expected,
-                        symbols,
-                        &action.origem,
-                    ) {
+                for (value, expected) in [(valor, Type::Numero), (destino, Type::Endereco)] {
+                    if let Err(error) = verify_value_type(value, &expected, escopo, &action.origem)
+                    {
                         errors.push(error);
                     }
                 }
@@ -192,44 +224,23 @@ fn verify_function(
                 }
             }
 
-            Command::Retornar { valor } => {
-                has_return = true;
-
-                match &function.retorna {
-                    Some(return_type) => {
-                        if let Err(error) = verify_value_type(
-                            valor,
-                            return_type,
-                            symbols,
-                            &action.origem,
-                        ) {
-                            errors.push(error);
-                        }
-                    }
-
-                    None => {
-                        errors.push(IRError::from_span(
-                            &action.origem,
-                            format!(
-                                "função '{}' não possui tipo de retorno",
-                                function.nome
-                            ),
-                        ));
+            Command::Retornar { valor } => match &function.retorna {
+                Some(return_type) => {
+                    if let Err(error) =
+                        verify_value_type(valor, return_type, escopo, &action.origem)
+                    {
+                        errors.push(error);
                     }
                 }
-            }
-        }
-    }
 
-    // Se a função declara retorno, deve possuir pelo menos um retornar.
-    if function.retorna.is_some() && !has_return {
-        errors.push(IRError::from_span(
-            &function.origem,
-            format!(
-                "função '{}' declara um retorno, mas não possui comando retornar",
-                function.nome
-            ),
-        ));
+                None => {
+                    errors.push(IRError::from_span(
+                        &action.origem,
+                        format!("função '{}' não possui tipo de retorno", function.nome),
+                    ));
+                }
+            },
+        }
     }
 }
 

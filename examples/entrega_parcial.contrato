@@ -1,0 +1,36 @@
+# 05 — Registre o envio, baixe as remessas e deixe o aceite final para o cliente.
+contrato: EnvioEntrega
+estados:
+  - AguardandoEnvio
+  - Enviado
+  - Entregue
+  - Aceito
+regras_de_transicao:
+  - chegar a Aceito exige origem Entregue e chamador cliente
+variaveis:
+  transportadora: endereco = "0x1111111111111111111111111111111111111111"
+  cliente: endereco = "0x2222222222222222222222222222222222222222"
+  unidades_pendentes: numero = 100
+funcoes:
+  registrar_envio:
+    quando: AguardandoEnvio
+    somente: transportadora
+    passos:
+      - mudar para Enviado
+  # Uma remessa parcial mantém o pedido em Enviado enquanto houver unidades pendentes.
+  registrar_entrega:
+    quando: Enviado
+    somente: transportadora
+    parametros:
+      - unidades: numero
+    passos:
+      - exigir unidades maior que 0
+      - exigir unidades menor ou igual a unidades_pendentes
+      - subtrair unidades de unidades_pendentes
+      - se unidades_pendentes igual a 0:
+        - mudar para Entregue
+  aceitar_entrega:
+    quando: Entregue
+    somente: cliente
+    passos:
+      - mudar para Aceito

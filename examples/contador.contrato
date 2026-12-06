@@ -1,4 +1,4 @@
-# Uma linguagem própria com aparência de YAML.
+# 01 — Some uma unidade ao total e consulte o valor registrado.
 contrato: Contador
 variaveis:
   total: numero = 0

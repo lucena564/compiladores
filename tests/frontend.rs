@@ -19,7 +19,12 @@ fn counter_preserves_order_operands_and_source_location() {
         }
     );
     let origin = &ast.funcoes[0].passos[0].origem;
-    assert_eq!(origin.linha, 8);
+    let linha_do_comando = COUNTER
+        .lines()
+        .position(|linha| linha.contains("somar 1 em total"))
+        .unwrap()
+        + 1;
+    assert_eq!(origin.linha, linha_do_comando);
     assert!(COUNTER[origin.inicio..origin.fim].contains("somar 1 em total"));
 }
 

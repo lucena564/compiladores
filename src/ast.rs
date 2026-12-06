@@ -1,6 +1,5 @@
 use serde::Serialize;
 
-/// Posição em bytes UTF-8 no texto original; fim exclusivo.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Span {
     pub inicio: usize,
@@ -9,14 +8,17 @@ pub struct Span {
     pub coluna: usize,
 }
 
+/// Raiz da AST. Cada vetor preserva a ordem das declarações no código-fonte.
 #[derive(Debug, Serialize, PartialEq)]
 pub struct Contract {
     pub versao_ast: u32,
     pub nome: String,
-    /// O primeiro estado declarado é o estado inicial.
     pub estados: Vec<State>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub regras_de_transicao: Vec<RegraDeTransicao>,
     pub variaveis: Vec<Variable>,
     pub funcoes: Vec<Function>,
+    // span para localizar erros nas etapas seguintes
     pub origem: Span,
 }
 
@@ -35,6 +37,21 @@ pub enum Type {
     Endereco,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct RegraDeTransicao {
+    pub destino: String,
+    pub estado_origem: String,
+    pub chamador: String,
+    pub origem: Span,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Parametro {
+    pub nome: String,
+    pub tipo: Type,
+    pub origem: Span,
+}
+
 #[derive(Debug, Serialize, PartialEq)]
 pub struct Variable {
     pub nome: String,
@@ -48,33 +65,63 @@ pub struct Function {
     pub nome: String,
     /// Estado exigido para executar a função (`quando:`).
     pub quando: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub somente: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parametros: Vec<Parametro>,
     pub retorna: Option<Type>,
     pub passos: Vec<Action>,
     pub origem: Span,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Action {
     pub comando: Command,
+    /// Intervalo do passo associado ao comando.
     pub origem: Span,
 }
 
+/// Operações da linguagem e seus operandos sintáticos. A variante identifica
+/// o comando e os campos distinguem os papéis dos operandos.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "operacao", rename_all = "snake_case")]
 pub enum Command {
-    Definir { destino: String, valor: Value },
-    Somar { destino: String, valor: Value },
-    Subtrair { destino: String, valor: Value },
-    Exigir { condicao: Condition },
-    Transferir { valor: Value, destino: Value },
-    MudarEstado { estado: String },
-    Retornar { valor: Value },
+    Definir {
+        destino: String,
+        valor: Value,
+    },
+    Somar {
+        destino: String,
+        valor: Value,
+    },
+    Subtrair {
+        destino: String,
+        valor: Value,
+    },
+    Exigir {
+        condicao: Condition,
+    },
+    Se {
+        condicao: Condition,
+        entao: Vec<Action>,
+        senao: Vec<Action>,
+    },
+    Transferir {
+        valor: Value,
+        destino: Value,
+    },
+    MudarEstado {
+        estado: String,
+    },
+    Retornar {
+        valor: Value,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "forma", rename_all = "snake_case")]
 pub enum Condition {
-    /// `exigir ativo`: o valor deve ser logico.
+    /// Teste de um único valor, cujo tipo deve ser lógico.
     Valor { valor: Value },
     Comparacao {
         esquerda: Value,
@@ -97,7 +144,6 @@ pub enum Comparator {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "categoria", content = "conteudo", rename_all = "snake_case")]
 pub enum Value {
-    /// Preservado como decimal textual: não impõe limite u64 nem valida uint256.
     Numero(String),
     Texto(String),
     Logico(bool),

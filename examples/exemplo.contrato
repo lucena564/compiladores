@@ -1,0 +1,13 @@
+# 03 — Debite créditos da carteira após conferir o saldo disponível.
+contrato: Carteira
+variaveis:
+  saldo: numero = 10
+funcoes:
+  descontar:
+    passos:
+      - exigir saldo maior ou igual a 3
+      - subtrair 3 de saldo
+  consultar_saldo:
+    retorna: numero
+    passos:
+      - retornar saldo

@@ -1,7 +1,7 @@
 //! Rebaixamento da AST para a IR. Pressupõe uma AST aprovada por `verify_ir`.
 
 use crate::{
-    ast::{Command, Comparator, Condition, Contract, Span, Type, Value},
+    ast::{Action, Command, Comparator, Condition, Contract, Span, Type, Value},
     symbol_table::SymbolTable,
     verify::value_type,
 };
@@ -25,30 +25,33 @@ pub fn lower(contract: &Contract) -> ContratoIR {
     let funcoes = contract
         .funcoes
         .iter()
-        .map(|f| FuncaoIR {
-            nome: f.nome.clone(),
-            quando: f.quando.clone(),
-            retorna: f.retorna.clone(),
-            // Conservador até o passe de efeitos calcular o valor real.
-            mutabilidade: Mutabilidade::Escrita,
-            protegida_contra_reentrancia: false,
-            instrucoes: f
-                .passos
-                .iter()
-                .map(|a| {
-                    Instrucao::nova(
-                        operation(&a.comando, f.retorna.as_ref(), &symbols, &a.origem),
-                        a.origem.clone(),
-                    )
-                })
-                .collect(),
-            origem: f.origem.clone(),
+        .map(|f| {
+            let mut escopo = symbols.clone();
+            for p in &f.parametros {
+                escopo
+                    .insert(&p.nome, p.tipo.clone())
+                    .expect("parâmetro validado pela tipagem");
+            }
+
+            FuncaoIR {
+                nome: f.nome.clone(),
+                quando: f.quando.clone(),
+                somente: f.somente.clone(),
+                parametros: f.parametros.clone(),
+                retorna: f.retorna.clone(),
+                // Conservador até o passe de efeitos calcular o valor real.
+                mutabilidade: Mutabilidade::Escrita,
+                protegida_contra_reentrancia: false,
+                instrucoes: instrucoes(&f.passos, f.retorna.as_ref(), &escopo),
+                origem: f.origem.clone(),
+            }
         })
         .collect();
 
     ContratoIR {
         versao_ir: VERSAO_IR,
         nome: contract.nome.clone(),
+        regras_de_transicao: contract.regras_de_transicao.clone(),
         estados: contract
             .estados
             .iter()
@@ -64,6 +67,18 @@ pub fn lower(contract: &Contract) -> ContratoIR {
         passes_aplicados: Vec::new(),
         origem: contract.origem.clone(),
     }
+}
+
+fn instrucoes(passos: &[Action], retorna: Option<&Type>, symbols: &SymbolTable) -> Vec<Instrucao> {
+    passos
+        .iter()
+        .map(|a| {
+            Instrucao::nova(
+                operation(&a.comando, retorna, symbols, &a.origem),
+                a.origem.clone(),
+            )
+        })
+        .collect()
 }
 
 fn operation(
@@ -85,6 +100,15 @@ fn operation(
         Command::Subtrair { destino, valor } => Operacao::Subtrair {
             destino: destino.clone(),
             valor: operand(valor, numero, symbols, span),
+        },
+        Command::Se {
+            condicao,
+            entao,
+            senao,
+        } => Operacao::Se {
+            condicao: condition(condicao, symbols, span),
+            entao: instrucoes(entao, retorna, symbols),
+            senao: instrucoes(senao, retorna, symbols),
         },
         Command::Exigir { condicao } => Operacao::Exigir {
             condicao: condition(condicao, symbols, span),

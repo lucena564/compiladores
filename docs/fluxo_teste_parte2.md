@@ -75,7 +75,7 @@ O esperado são seis instruções, nesta ordem:
 | # | Operação | `injetada` | Erro |
 |---|---|---|---|
 | 1 | `exigir_estado` | `true` | `EstadoInvalido` (código 1) |
-| 2 | `exigir` (`saldo > 0`) | `false` | `CondicaoNaoAtendida` (código 2) |
+| 2 | `exigir` (`saques < 3`) | `false` | `CondicaoNaoAtendida` (código 2) |
 | 3 | `exigir` (`saldo >= 100`) | `true` | `SaldoInsuficiente` (código 3) |
 | 4 | `somar` | `false` | — |
 | 5 | `subtrair` | `false` | — |
@@ -149,7 +149,7 @@ Desfaça cada alteração antes de testar a próxima.
 | Apague a função `encerrar` inteira (as 4 linhas) | Erro `[maquina_de_estados]`: o estado `Encerrado` fica inalcançável |
 | Troque o endereço por `"0x123"` | Erro `[tipagem]`: endereço inválido |
 | Troque `- somar 1 em saques` por `- somar "x" em saques` | Erro `[tipagem]`: tipo incompatível |
-| Coloque `- exigir saldo maior ou igual a 100` antes de `- subtrair 100 de saldo` | Compila; a verificação de saldo injetada some, porque ficou redundante |
+| Coloque `- exigir saldo maior ou igual a 100` antes de `- somar 1 em saques` | Compila; a verificação de saldo injetada some, porque ficou redundante |
 | Troque `- somar 1 em saques` por `- somar 1 em saldo` | Compila; a verificação injetada não sobe mais, porque `saldo` foi alterado antes |
 | Adicione `- somar 1 em saques` depois de `- retornar saldo` | Erro `[checks_effects_interactions]`: passo inalcançável após `retornar` |
 | Na função `encerrar`, adicione `- exigir saldo maior que 0` depois de `- mudar para Encerrado` | Erro `[checks_effects_interactions]`: a verificação deve vir antes dos efeitos |

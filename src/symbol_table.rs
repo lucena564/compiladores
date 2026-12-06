@@ -9,7 +9,7 @@ pub struct SymbolError {
 }
 
 /// Variáveis e estados vivem em espaços de nomes separados.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct SymbolTable {
     variaveis: HashMap<String, Type>,
     estados: Vec<String>,

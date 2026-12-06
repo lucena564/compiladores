@@ -73,7 +73,7 @@ impl Validador<'_> {
                     format!("variável '{}' duplicada", variavel.nome),
                 );
             }
-            self.operando(&variavel.inicial, &variavel.origem);
+            self.operando(&variavel.inicial, &variavel.origem, &[]);
             if variavel.inicial.tipo != variavel.tipo {
                 self.erro(
                     &variavel.origem,
@@ -91,6 +91,11 @@ impl Validador<'_> {
             }
         }
 
+        if ir.passou(passes::MAQUINA_DE_ESTADOS) {
+            passes::state_machine::validar_politicas(ir, |origem, mensagem| {
+                self.erro(origem, mensagem);
+            });
+        }
         let mut catalogo = HashSet::new();
         for erro in &ir.erros {
             if !catalogo.insert(erro.tipo) {
@@ -115,7 +120,7 @@ impl Validador<'_> {
             let mut usados: HashSet<TipoErro> = ir
                 .funcoes
                 .iter()
-                .flat_map(|f| &f.instrucoes)
+                .flat_map(|f| f.instrucoes.iter().flat_map(Instrucao::em_ordem))
                 .filter_map(|i| i.erro.map(|e| e.tipo))
                 .collect();
             if ir.trava_reentrancia {
@@ -128,7 +133,11 @@ impl Validador<'_> {
                 );
             }
             let mut codigos = HashSet::new();
-            for instrucao in ir.funcoes.iter().flat_map(|f| &f.instrucoes) {
+            for instrucao in ir
+                .funcoes
+                .iter()
+                .flat_map(|f| f.instrucoes.iter().flat_map(Instrucao::em_ordem))
+            {
                 if let Some(erro) = instrucao.erro {
                     if !codigos.insert(erro.codigo) {
                         self.erro(
@@ -150,7 +159,15 @@ impl Validador<'_> {
             }
         }
 
-        for instrucao in &funcao.instrucoes {
+        if let Some(nome) = &funcao.somente {
+            if !ir.variavel(nome).is_some_and(|v| v.tipo == Type::Endereco) {
+                self.erro(
+                    &funcao.origem,
+                    format!("chamador autorizado '{nome}' não é uma variável endereco do contrato"),
+                );
+            }
+        }
+        for instrucao in funcao.instrucoes.iter().flat_map(Instrucao::em_ordem) {
             self.instrucao(funcao, instrucao);
         }
 
@@ -184,22 +201,9 @@ impl Validador<'_> {
         }
 
         if ir.passou(passes::CHECKS_EFFECTS_INTERACTIONS) {
-            let mut fase = Categoria::Verificacao;
-            for (n, instrucao) in funcao.instrucoes.iter().enumerate() {
-                if instrucao.categoria == Categoria::Retorno && n + 1 != funcao.instrucoes.len() {
-                    self.erro(&instrucao.origem, "retornar não é a última instrução");
-                }
-                if instrucao.injetada {
-                    continue;
-                }
-                if instrucao.categoria < fase {
-                    self.erro(
-                        &instrucao.origem,
-                        format!("ordem CEI violada em '{}'", funcao.nome),
-                    );
-                }
-                fase = instrucao.categoria;
-            }
+            passes::cei::verify_order(funcao, |origem, mensagem| {
+                self.erro(origem, mensagem);
+            });
             if funcao.mutabilidade != passes::cei::mutabilidade(funcao) {
                 self.erro(
                     &funcao.origem,
@@ -212,6 +216,7 @@ impl Validador<'_> {
             let interage = funcao
                 .instrucoes
                 .iter()
+                .flat_map(Instrucao::em_ordem)
                 .any(|i| i.categoria == Categoria::Interacao);
             if funcao.protegida_contra_reentrancia != interage {
                 self.erro(
@@ -233,11 +238,11 @@ impl Validador<'_> {
             self.erro(origem, "apenas verificações podem ser injetadas");
         }
         for operando in instrucao.operacao.operandos() {
-            self.operando(operando, origem);
+            self.operando(operando, origem, &funcao.parametros);
         }
 
         match &instrucao.operacao {
-            Operacao::Exigir { condicao } => match condicao {
+            Operacao::Exigir { condicao } | Operacao::Se { condicao, .. } => match condicao {
                 CondicaoIR::Valor { valor } => self.tipo(valor, &Type::Logico, origem),
                 CondicaoIR::Comparacao {
                     esquerda,
@@ -297,7 +302,12 @@ impl Validador<'_> {
         }
     }
 
-    fn operando(&mut self, operando: &Operando, origem: &Span) {
+    fn operando(
+        &mut self,
+        operando: &Operando,
+        origem: &Span,
+        parametros: &[crate::ast::Parametro],
+    ) {
         let coerente = match &operando.valor {
             Value::Numero(_) => operando.tipo == Type::Numero,
             Value::Logico(_) => operando.tipo == Type::Logico,
@@ -306,8 +316,13 @@ impl Validador<'_> {
                 Type::Endereco => is_address_literal(texto),
                 _ => false,
             },
-            Value::Referencia(nome) => match self.ir.variavel(nome) {
-                Some(v) => v.tipo == operando.tipo,
+            Value::Referencia(nome) => match parametros
+                .iter()
+                .find(|p| p.nome == *nome)
+                .map(|p| &p.tipo)
+                .or_else(|| self.ir.variavel(nome).map(|v| &v.tipo))
+            {
+                Some(tipo) => *tipo == operando.tipo,
                 None => {
                     self.erro(origem, format!("referência '{nome}' não resolvida"));
                     return;

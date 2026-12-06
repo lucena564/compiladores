@@ -1,12 +1,12 @@
-# Inválido: nenhuma função leva o contrato de Pendente para Pago.
-contrato: Fatura
+# 04b — Inválido: registrar o pagamento zera o valor, mas mantém a fatura em Pendente.
+contrato: FaturaSemTransicao
 estados:
   - Pendente
   - Pago
 variaveis:
   valor: numero = 50
 funcoes:
-  pagar:
+  registrar_pagamento:
     quando: Pendente
     passos:
       - definir valor como 0

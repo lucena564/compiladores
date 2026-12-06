@@ -11,7 +11,7 @@ pub fn run(mut ir: ContratoIR, diagnosticos: &mut Vec<Diagnostico>) -> ContratoI
         let mut alteradas: HashSet<&str> = HashSet::new();
         let mut interage = false;
 
-        for instrucao in &funcao.instrucoes {
+        for instrucao in funcao.instrucoes.iter().flat_map(Instrucao::em_ordem) {
             if let Some(destino) = instrucao.operacao.escreve() {
                 alteradas.insert(destino);
             }

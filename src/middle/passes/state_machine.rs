@@ -4,7 +4,10 @@
 use std::collections::{HashSet, VecDeque};
 
 use super::{super::ir::*, MAQUINA_DE_ESTADOS};
-use crate::middle::Diagnostico;
+use crate::{
+    ast::{Span, Type},
+    middle::Diagnostico,
+};
 
 pub fn run(mut ir: ContratoIR, diagnosticos: &mut Vec<Diagnostico>) -> ContratoIR {
     let mut diag = |origem: &crate::ast::Span, mensagem: String, erro: bool| {
@@ -15,12 +18,15 @@ pub fn run(mut ir: ContratoIR, diagnosticos: &mut Vec<Diagnostico>) -> ContratoI
         });
     };
 
+    validar_politicas(&ir, |origem, mensagem| diag(origem, mensagem, true));
+
     let mut arestas: Vec<(String, String)> = Vec::new();
 
     for funcao in &ir.funcoes {
         let transicoes: Vec<&Instrucao> = funcao
             .instrucoes
             .iter()
+            .flat_map(Instrucao::em_ordem)
             .filter(|i| matches!(i.operacao, Operacao::MudarEstado { .. }))
             .collect();
 
@@ -116,4 +122,84 @@ pub fn run(mut ir: ContratoIR, diagnosticos: &mut Vec<Diagnostico>) -> ContratoI
     }
 
     ir
+}
+
+pub(in crate::middle) fn validar_politicas(ir: &ContratoIR, mut erro: impl FnMut(&Span, String)) {
+    let mut destinos = HashSet::new();
+    for regra in &ir.regras_de_transicao {
+        if !destinos.insert(&regra.destino) {
+            erro(
+                &regra.origem,
+                format!("regra de transição duplicada para '{}'", regra.destino),
+            );
+        }
+        for estado in [&regra.estado_origem, &regra.destino] {
+            if !ir.possui_estado(estado) {
+                erro(
+                    &regra.origem,
+                    format!("estado '{estado}' da regra de transição não declarado"),
+                );
+            }
+        }
+        if ir.estados.first().is_some_and(|e| e.nome == regra.destino) {
+            erro(
+                &regra.origem,
+                format!(
+                    "'{}' é protegido e não pode ser o estado inicial",
+                    regra.destino
+                ),
+            );
+        }
+        if !ir
+            .variavel(&regra.chamador)
+            .is_some_and(|v| v.tipo == Type::Endereco)
+        {
+            erro(
+                &regra.origem,
+                format!(
+                    "chamador '{}' deve ser uma variável endereco do contrato",
+                    regra.chamador
+                ),
+            );
+        }
+    }
+
+    for funcao in &ir.funcoes {
+        for passo in funcao.instrucoes.iter().flat_map(Instrucao::em_ordem) {
+            for regra in &ir.regras_de_transicao {
+                if passo.operacao.escreve() == Some(regra.chamador.as_str()) {
+                    erro(
+                        &passo.origem,
+                        format!(
+                            "chamador '{}' da regra de transição não pode ser alterado",
+                            regra.chamador
+                        ),
+                    );
+                }
+                if let Operacao::MudarEstado { estado } = &passo.operacao {
+                    if *estado != regra.destino {
+                        continue;
+                    }
+                    if funcao.quando.as_deref() != Some(regra.estado_origem.as_str()) {
+                        erro(
+                            &passo.origem,
+                            format!(
+                                "transição para '{estado}' exige quando: {}",
+                                regra.estado_origem
+                            ),
+                        );
+                    }
+                    if funcao.somente.as_deref() != Some(regra.chamador.as_str()) {
+                        erro(
+                            &passo.origem,
+                            format!(
+                                "transição para '{estado}' exige somente: {}",
+                                regra.chamador
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

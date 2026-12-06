@@ -1,5 +1,5 @@
-# Inválido: o saldo só é atualizado depois da transferência (padrão vulnerável).
-contrato: CofreVulneravel
+# 04a — Inválido: o saque transfere os fundos antes de atualizar o saldo.
+contrato: CofreOrdemInvalida
 variaveis:
   saldo: numero = 1000
   dono: endereco = "0x1111111111111111111111111111111111111111"

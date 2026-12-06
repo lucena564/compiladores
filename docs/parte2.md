@@ -90,7 +90,7 @@ funcoes:
   sacar:
     quando: Aberto
     passos:
-      - exigir saldo maior que 0
+      - exigir saques menor que 3
       - somar 1 em saques
       - subtrair 100 de saldo
       - transferir 100 para dono
@@ -483,7 +483,7 @@ Abaixo, a função `sacar` em forma resumida:
 ```
 sacar  (quando Aberto · mutabilidade: escrita · protegida contra reentrância)
   [injetada] exigir estado == Aberto        → EstadoInvalido      #1
-             exigir saldo > 0               → CondicaoNaoAtendida #2
+             exigir saques < 3              → CondicaoNaoAtendida #2
   [injetada] exigir saldo >= 100            → SaldoInsuficiente   #3   (subiu antes de "somar")
              somar 1 em saques
              subtrair 100 de saldo
@@ -515,7 +515,7 @@ o back-end se torna praticamente uma tradução direta, instrução por instruç
 | `estados` | `enum Estado { Aberto, Encerrado }` e `Estado public estado = Estado.Aberto;` |
 | `numero` / `texto` / `logico` / `endereco` | `uint256` / `string` / `bool` / `address payable` |
 | `ExigirEstado` + `EstadoInvalido #n` | `if (estado != Estado.Aberto) revert EstadoInvalido(Estado.Aberto, estado);` |
-| `Exigir` + `CondicaoNaoAtendida #n` | `if (!(saldo > 0)) revert CondicaoNaoAtendida(n);` |
+| `Exigir` + `CondicaoNaoAtendida #n` | `if (!(saques < 3)) revert CondicaoNaoAtendida(n);` |
 | `Exigir` injetado + `SaldoInsuficiente` | `if (saldo < 100) revert SaldoInsuficiente(saldo, 100);` |
 | `Transferir` + `TransferenciaFalhou` | `(bool ok, ) = dono.call{value: 100}(""); if (!ok) revert TransferenciaFalhou(dono, 100);` |
 | `MudarEstado` | `estado = Estado.Encerrado;` |

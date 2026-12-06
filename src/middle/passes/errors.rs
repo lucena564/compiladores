@@ -12,24 +12,13 @@ use crate::{
 
 pub fn run(mut ir: ContratoIR, _diagnosticos: &mut Vec<Diagnostico>) -> ContratoIR {
     for funcao in &mut ir.funcoes {
-        inject_balance_checks(funcao);
+        inject_balance_checks(&mut funcao.instrucoes);
     }
 
     let mut codigo = 0;
     let mut usados = BTreeSet::new();
-    for instrucao in ir.funcoes.iter_mut().flat_map(|f| &mut f.instrucoes) {
-        let tipo = match (&instrucao.operacao, instrucao.erro) {
-            (_, Some(erro)) => Some(erro.tipo),
-            (Operacao::ExigirEstado { .. }, None) => Some(TipoErro::EstadoInvalido),
-            (Operacao::Exigir { .. }, None) => Some(TipoErro::CondicaoNaoAtendida),
-            (Operacao::Transferir { .. }, None) => Some(TipoErro::TransferenciaFalhou),
-            _ => None,
-        };
-        if let Some(tipo) = tipo {
-            codigo += 1;
-            instrucao.erro = Some(ErroLocal { tipo, codigo });
-            usados.insert(tipo);
-        }
+    for funcao in &mut ir.funcoes {
+        anotar_erros(&mut funcao.instrucoes, &mut codigo, &mut usados);
     }
     if ir.trava_reentrancia {
         usados.insert(TipoErro::ChamadaReentrante);
@@ -39,14 +28,42 @@ pub fn run(mut ir: ContratoIR, _diagnosticos: &mut Vec<Diagnostico>) -> Contrato
     ir
 }
 
+fn anotar_erros(instrucoes: &mut [Instrucao], codigo: &mut u32, usados: &mut BTreeSet<TipoErro>) {
+    for instrucao in instrucoes {
+        if let Operacao::Se { entao, senao, .. } = &mut instrucao.operacao {
+            anotar_erros(entao, codigo, usados);
+            anotar_erros(senao, codigo, usados);
+        }
+        let tipo = match (&instrucao.operacao, instrucao.erro) {
+            (_, Some(erro)) => Some(erro.tipo),
+            (Operacao::ExigirEstado { .. }, None) => Some(TipoErro::EstadoInvalido),
+            (Operacao::Exigir { .. }, None) => Some(TipoErro::CondicaoNaoAtendida),
+            (Operacao::Transferir { .. }, None) => Some(TipoErro::TransferenciaFalhou),
+            _ => None,
+        };
+        if let Some(tipo) = tipo {
+            *codigo += 1;
+            instrucao.erro = Some(ErroLocal {
+                tipo,
+                codigo: *codigo,
+            });
+            usados.insert(tipo);
+        }
+    }
+}
+
 /// Garante `destino >= valor` antes de cada `subtrair`, evitando underflow com
 /// um erro descritivo. A verificação sobe até o bloco de verificações quando
 /// nenhum efeito intermediário altera as variáveis envolvidas, preservando a
 /// forma CEI; é omitida se uma verificação equivalente já existir.
-fn inject_balance_checks(funcao: &mut FuncaoIR) {
+fn inject_balance_checks(instrucoes: &mut Vec<Instrucao>) {
     let mut n = 0;
-    while n < funcao.instrucoes.len() {
-        let Operacao::Subtrair { destino, valor } = &funcao.instrucoes[n].operacao else {
+    while n < instrucoes.len() {
+        if let Operacao::Se { entao, senao, .. } = &mut instrucoes[n].operacao {
+            inject_balance_checks(entao);
+            inject_balance_checks(senao);
+        }
+        let Operacao::Subtrair { destino, valor } = &instrucoes[n].operacao else {
             n += 1;
             continue;
         };
@@ -63,8 +80,11 @@ fn inject_balance_checks(funcao: &mut FuncaoIR) {
             .flatten()
             .collect();
 
-        let anteriores = &funcao.instrucoes[..n];
-        let altera = |i: &Instrucao| i.operacao.escreve().is_some_and(|v| lidas.contains(&v));
+        let anteriores = &instrucoes[..n];
+        let altera = |i: &Instrucao| {
+            matches!(i.operacao, Operacao::Se { .. })
+                || i.operacao.escreve().is_some_and(|v| lidas.contains(&v))
+        };
         let redundante = anteriores.iter().rev().take_while(|i| !altera(i)).any(
             |i| matches!(&i.operacao, Operacao::Exigir { condicao: c } if equivalent(c, &condicao)),
         );
@@ -79,15 +99,13 @@ fn inject_balance_checks(funcao: &mut FuncaoIR) {
             continue;
         }
 
-        let mut verificacao = Instrucao::injetada(
-            Operacao::Exigir { condicao },
-            funcao.instrucoes[n].origem.clone(),
-        );
+        let mut verificacao =
+            Instrucao::injetada(Operacao::Exigir { condicao }, instrucoes[n].origem.clone());
         verificacao.erro = Some(ErroLocal {
             tipo: TipoErro::SaldoInsuficiente,
             codigo: 0,
         });
-        funcao.instrucoes.insert(alvo, verificacao);
+        instrucoes.insert(alvo, verificacao);
         n += 2;
     }
 }

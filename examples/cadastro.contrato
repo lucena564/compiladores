@@ -1,8 +1,9 @@
+# 02 — Ative o cadastro e consulte o nome, a situação e o endereço do responsável.
 contrato: Cadastro
 variaveis:
-  nome: texto = "Gabriel"
+  nome: texto = "Fornecedor Alfa"
   ativo: logico = falso
-  dono: endereco = "0x0000000000000000000000000000000000000000"
+  dono: endereco = "0x1111111111111111111111111111111111111111"
 funcoes:
   ativar:
     passos:
@@ -11,3 +12,11 @@ funcoes:
     retorna: texto
     passos:
       - retornar nome
+  consultar_ativo:
+    retorna: logico
+    passos:
+      - retornar ativo
+  consultar_dono:
+    retorna: endereco
+    passos:
+      - retornar dono

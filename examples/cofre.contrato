@@ -1,4 +1,4 @@
-# Cofre com saques fixos, máquina de estados e padrão Checks-Effects-Interactions.
+# 04 — Faça até três saques de 100 enquanto o cofre estiver aberto.
 contrato: Cofre
 estados:
   - Aberto
@@ -11,7 +11,7 @@ funcoes:
   sacar:
     quando: Aberto
     passos:
-      - exigir saldo maior que 0
+      - exigir saques menor que 3
       - somar 1 em saques
       - subtrair 100 de saldo
       - transferir 100 para dono

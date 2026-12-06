@@ -58,9 +58,9 @@ fn parses_new_commands() {
         ast.funcoes[0].passos[0].comando,
         Command::Exigir {
             condicao: Condition::Comparacao {
-                esquerda: Value::Referencia("saldo".into()),
-                operador: Comparator::Maior,
-                direita: Value::Numero("0".into()),
+                esquerda: Value::Referencia("saques".into()),
+                operador: Comparator::Menor,
+                direita: Value::Numero("3".into()),
             }
         }
     );
@@ -109,6 +109,8 @@ fn full_pipeline_accepts_examples_and_records_passes() {
         COFRE,
         COUNTER,
         include_str!("../examples/cadastro.contrato"),
+        include_str!("../examples/exemplo.contrato"),
+        include_str!("../examples/entrega_parcial.contrato"),
     ] {
         let ir = ir_of(source);
         assert_eq!(

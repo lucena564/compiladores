@@ -1,5 +1,9 @@
 # Fluxo de teste manual da etapa 2 (middle-end)
 
+> **Nota:** este roteiro é histórico e corresponde ao middle-end baseado na AST
+> v2. A implementação atual usa AST v3 e o middle-end legado não está adaptado;
+> não execute os comandos deste roteiro até a migração semântica ser concluída.
+
 Este guia mostra como verificar, passo a passo, o funcionamento do middle-end.
 A descrição técnica completa está em [parte2.md](parte2.md).
 
@@ -38,7 +42,7 @@ alguns segundos, porque o Cargo baixa as dependências.
 ## 2. Rodar os testes automáticos
 
 ```sh
-cargo test
+cargo test --features legacy-middle
 ```
 
 O esperado é que três blocos terminem com `test result: ok`:
@@ -54,7 +58,7 @@ O esperado é que três blocos terminem com `test result: ok`:
 ### 3.1 Contrato correto
 
 ```sh
-cargo run -- --ir examples/cofre.contrato
+cargo run --features legacy-middle -- --ir examples/cofre.contrato
 ```
 
 A IR completa aparece em JSON. Na função `sacar`, repare em três coisas:
@@ -67,7 +71,7 @@ A IR completa aparece em JSON. Na função `sacar`, repare em três coisas:
 Para ver só as instruções de `sacar`, de forma resumida:
 
 ```sh
-cargo run -q -- --ir examples/cofre.contrato | jq '.funcoes[0].instrucoes[] | {op: .operacao.tipo, injetada, erro}'
+cargo run -q --features legacy-middle -- --ir examples/cofre.contrato | jq '.funcoes[0].instrucoes[] | {op: .operacao.tipo, injetada, erro}'
 ```
 
 O esperado são seis instruções, nesta ordem:
@@ -89,19 +93,19 @@ Outros resumos úteis:
 
 ```sh
 # Mutabilidade e proteção de cada função
-cargo run -q -- --ir examples/cofre.contrato | jq '.funcoes[] | {nome, mutabilidade, protegida_contra_reentrancia}'
+cargo run -q --features legacy-middle -- --ir examples/cofre.contrato | jq '.funcoes[] | {nome, mutabilidade, protegida_contra_reentrancia}'
 
 # Catálogo de erros
-cargo run -q -- --ir examples/cofre.contrato | jq '.erros[].tipo'
+cargo run -q --features legacy-middle -- --ir examples/cofre.contrato | jq '.erros[].tipo'
 
 # Passes aplicados
-cargo run -q -- --ir examples/cofre.contrato | jq '.passes_aplicados'
+cargo run -q --features legacy-middle -- --ir examples/cofre.contrato | jq '.passes_aplicados'
 ```
 
 ### 3.2 Bug de reentrância
 
 ```sh
-cargo run -- --ir examples/invalidos/reentrancia.contrato
+cargo run --features legacy-middle -- --ir examples/invalidos/reentrancia.contrato
 ```
 
 Esperado:
@@ -113,7 +117,7 @@ erro [checks_effects_interactions] 11:1: violação de Checks-Effects-Interactio
 ### 3.3 Estado inalcançável
 
 ```sh
-cargo run -- --ir examples/invalidos/estado_inalcancavel.contrato
+cargo run --features legacy-middle -- --ir examples/invalidos/estado_inalcancavel.contrato
 ```
 
 Esperado:
@@ -137,7 +141,7 @@ acrescentou.
 Edite `examples/cofre.contrato` e, depois de cada mudança, rode:
 
 ```sh
-cargo run -- --ir examples/cofre.contrato
+cargo run --features legacy-middle -- --ir examples/cofre.contrato
 ```
 
 Desfaça cada alteração antes de testar a próxima.
@@ -192,7 +196,7 @@ funcoes:
 E rode:
 
 ```sh
-cargo run -- --ir /tmp/meu.contrato
+cargo run --features legacy-middle -- --ir /tmp/meu.contrato
 ```
 
 Esse contrato deve compilar. Depois, experimente inverter a ordem dos passos
@@ -204,5 +208,5 @@ de `repassar` para ver os erros de CEI.
 |---|---|---|
 | `zsh: command not found: cargo` | O Rust não está instalado, ou o terminal não carregou o ambiente | Faça o item 1.1, ou rode `source "$HOME/.cargo/env"` |
 | `zsh: command not found: jq` | O `jq` não está instalado | `brew install jq`, ou rode os comandos sem o trecho `\| jq ...` |
-| `error: unexpected argument` ou a mensagem de uso | Faltou o `--` depois de `cargo run` | Use `cargo run -- --ir arquivo.contrato` |
+| erro informando feature ausente | Faltou habilitar a feature do middle-end | Use `cargo run --features legacy-middle -- --ir arquivo.contrato` |
 | `Erro de sintaxe` com `-->` | A indentação ou a palavra-chave está errada | Use 2 espaços para funções, 4 para `quando`/`retorna`/`passos` e 6 para os comandos |

@@ -1,5 +1,10 @@
 # Handoff de arquitetura: backend Solidity
 
+> **Estado da implementação:** o front-end atual produz AST v3 e executa
+> `verify_program` para validar módulos, imports, escopos e tipos. As seções
+> detalhadas sobre IR, passes e linguagem abaixo descrevem a arquitetura legada
+> AST v2 e precisam ser revistas antes de orientar a geração Solidity.
+
 ## Objetivo deste documento
 
 Este documento prepara o projeto para uma análise e implementação do backend por
@@ -20,18 +25,16 @@ linguagem declarativa em português, com arquivos `.contrato`. A linguagem tem
 aparência semelhante a YAML, mas usa uma gramática própria e não é YAML
 compatível.
 
-O pipeline existente já inclui:
+O pipeline atual inclui:
 
-1. análise sintática com Pest e construção da AST;
-2. resolução de nomes e verificação de tipos;
-3. rebaixamento da AST para uma IR tipada;
-4. passes de máquina de estados, Checks-Effects-Interactions (CEI),
-   reentrância e tratamento de erros;
-5. validação das invariantes da IR depois de cada passe.
+1. análise sintática com Pest e construção da AST v3;
+2. resolução de módulos, nomes e funções, escopos léxicos e verificação de tipos
+   por `verify_program`.
 
-O resultado final atual do pipeline é uma **IR validada serializada como JSON**.
-Não há gerador de Solidity, arquivos `.sol`, invocação de `solc`, geração de
-ABI/bytecode ou etapa de implantação.
+O CLI emite a AST serializada como JSON apenas depois da validação semântica.
+Os passes de CEI, reentrância e IR da AST v2 permanecem isolados e não estão
+adaptados. Não há gerador de Solidity, arquivos `.sol`, invocação de `solc`,
+geração de ABI/bytecode ou etapa de implantação.
 
 O maior risco de tratar o backend como uma simples tradução instrução a
 instrução é que a linguagem de origem ainda não define semântica para vários
@@ -68,28 +71,19 @@ arquivo .contrato
 grammar.pest + Pest
        |
        v
-parse() -> AST (ast.rs)
-       |
-       +---- CLI padrão: AST em JSON
+parse() -> Program / AST v3
        |
        v
-verify_ir() + SymbolTable
+verify_program()
        |
-       v
-lower() -> ContratoIR tipada
+       +---- erros semânticos com spans -> stderr, exit 1
        |
-       v
-passes: máquina de estados -> CEI -> reentrância -> tratamento de erros
-       |
-       v
-validate() após cada passe
-       |
-       +---- CLI --ir: IR validada em JSON
-       |
-       `---- [BACKEND A PROJETAR] -> código-fonte Solidity (.sol)
-                                      |
-                                      `---- [FORA DO BACKEND-FONTE]
-                                            solc -> ABI/bytecode
+       `---- CLI: AST v3 em JSON
+              |
+              `---- [BACKEND A PROJETAR] -> Solidity (.sol)
+                              |
+                              `---- [FORA DO BACKEND-FONTE]
+                                    solc -> ABI/bytecode
 ```
 
 ### Responsabilidades por módulo
@@ -97,36 +91,36 @@ validate() após cada passe
 | Área | Arquivos | Responsabilidade atual |
 |---|---|---|
 | Gramática e AST | [grammar.pest](../src/grammar.pest), [ast.rs](../src/ast.rs), [lib.rs](../src/lib.rs) | Reconhece a sintaxe e cria a AST com spans de origem |
-| Símbolos e semântica | [symbol_table.rs](../src/symbol_table.rs), [verify.rs](../src/verify.rs) | Detecta nomes duplicados/inexistentes, tipos incompatíveis, retornos incorretos e endereços literais inválidos |
-| IR e rebaixamento | [ir.rs](../src/middle/ir.rs), [lower.rs](../src/middle/lower.rs) | Cria a IR tipada, com operações, categorias, spans e metadados para os passes |
-| Pipeline e validação | [middle/mod.rs](../src/middle/mod.rs), [validate.rs](../src/middle/validate.rs) | Executa passes em ordem, acumula diagnósticos e confere invariantes da IR |
-| Passes | [passes/](../src/middle/passes) | Análise de estados, CEI, reentrância e erros/injeções |
-| Interface CLI | [main.rs](../src/main.rs) | Lê um arquivo e escolhe saída AST ou IR JSON |
-| Testes | [tests/](../tests) | Testes de front-end, símbolos/tipagem e middle-end |
+| Símbolos e semântica | [symbol_table.rs](../src/symbol_table.rs), [verify.rs](../src/verify.rs) | Pilha de escopos e validação semântica da AST v3 |
+| IR e rebaixamento legados | [ir.rs](../src/middle/ir.rs), [lower.rs](../src/middle/lower.rs) | Cria a IR tipada e os metadados para os passes; compilado com `legacy-middle` |
+| Pipeline e validação legados | [middle/mod.rs](../src/middle/mod.rs), [validate.rs](../src/middle/validate.rs) | Executa passes em ordem, acumula diagnósticos e confere invariantes da IR; compilado com `legacy-middle` |
+| Passes legados | [passes/](../src/middle/passes) | Análise de estados, CEI, reentrância e erros/injeções; compilados com `legacy-middle` |
+| Interface CLI | [main.rs](../src/main.rs) | Lê, valida semanticamente e emite AST JSON |
+| Testes | [tests/](../tests) | Testes de front-end e semântica por padrão; os testes de middle-end são legados |
 
-O executável é uma CLI e a biblioteca Rust expõe o parser e os módulos do
-compilador. A interface pública principal do parser é `parse(&str) ->
-Result<Contract, String>`. A entrada do middle-end é
-`middle::analyze(&Contract) -> Result<Analise, Vec<Diagnostico>>`.
+O executável é uma CLI e a biblioteca Rust expõe o parser e o verificador. As
+interfaces atuais são `parse(&str) -> Result<Program, String>` e
+`verify_program(&Program) -> Result<(), Vec<SemanticError>>`. O middle-end da AST
+v2 ainda não pode consumir o `Program` atual.
 
 ### Interface observável existente
 
 ```sh
 cargo run -- examples/contador.contrato
-cargo run -- --ir examples/cofre.contrato
 cargo test --locked
 ```
 
-- Sem opção, a CLI imprime a AST JSON em stdout.
-- Com `--ir`, imprime a IR JSON validada em stdout.
-- Diagnósticos e avisos são emitidos em stderr.
+- A CLI valida semanticamente antes de imprimir a AST JSON em stdout.
+- Diagnósticos semânticos são emitidos em stderr.
 - A CLI atual não aceita `--sol`, caminho de saída, versão de Solidity ou
   opções de compilação Solidity.
 
 ## Linguagem e comportamento já implementados
 
-A gramática e o escopo são descritos em [README.md](../README.md). O front-end
-aceita:
+> Esta lista descreve a linguagem e a IR legadas (AST v2), não a gramática
+> corrente. Consulte o [README](../README.md) para a linguagem AST v3.
+
+A gramática anterior aceitava:
 
 - contrato nomeado;
 - estados opcionais, na ordem de declaração, com o primeiro como inicial;
@@ -402,7 +396,7 @@ Peça à IA para trabalhar em etapas, retornando decisões e evidências:
 - Acrescentar estados, verificações, subtração, transferência, erros e proteção
   somente após definir suas semânticas e testes.
 - Integrar a CLI sem remover as saídas AST/IR.
-- Validar com `cargo test --locked` e com `solc` da versão-alvo.
+- Validar com `cargo test --locked --features legacy-middle` e com `solc` da versão-alvo.
 
 ### Etapa E — Relatar limites residuais
 
@@ -414,8 +408,8 @@ Peça à IA para trabalhar em etapas, retornando decisões e evidências:
 
 ## Evidência automatizada observada
 
-No estado analisado, `cargo test --locked` passou com **37 testes**: 7 de
-front-end, 10 de símbolos/tipagem e 20 de middle-end. Esses testes não verificam
+No estado analisado, `cargo test --locked --features legacy-middle` passou com
+**37 testes**: 7 de front-end, 10 de símbolos/tipagem e 20 de middle-end. Esses testes não verificam
 geração nem compilação Solidity porque o backend ainda não existe.
 
 O inventário de exemplos está em [examples/](../examples/); o roteiro manual de

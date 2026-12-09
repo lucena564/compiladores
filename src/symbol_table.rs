@@ -1,18 +1,37 @@
 use std::collections::HashMap;
 
-use crate::ast::{Contract, Type};
+use crate::ast::Type;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct Symbol {
+    pub tipo: Type,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FunctionSig {
+    pub parametros: Vec<Type>,
+    pub retorna: Option<Type>,
+}
+
+pub type FunctionSignatures = HashMap<String, FunctionSig>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SymbolError {
     pub nome: String,
     pub mensagem: String,
 }
 
-/// Variáveis e estados vivem em espaços de nomes separados.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone)]
 pub struct SymbolTable {
-    variaveis: HashMap<String, Type>,
-    estados: Vec<String>,
+    scopes: Vec<HashMap<String, Symbol>>,
+}
+
+impl Default for SymbolTable {
+    fn default() -> Self {
+        Self {
+            scopes: vec![HashMap::new()],
+        }
+    }
 }
 
 impl SymbolTable {
@@ -20,91 +39,54 @@ impl SymbolTable {
         Self::default()
     }
 
-    pub fn insert(
-        &mut self,
-        nome: &str,
-        tipo: Type,
-    ) -> Result<(), SymbolError> {
-        if self.variaveis.contains_key(nome) {
+    pub fn push_scope(&mut self) {
+        self.scopes.push(HashMap::new());
+    }
+
+    /// Fecha o escopo atual. O escopo raiz não pode ser removido.
+    pub fn pop_scope(&mut self) -> bool {
+        if self.scopes.len() <= 1 {
+            return false;
+        }
+        self.scopes.pop();
+        true
+    }
+
+    /// Declara no escopo atual; um nome pode ser sombreado em escopo interno.
+    pub fn insert(&mut self, nome: &str, tipo: Type) -> Result<(), SymbolError> {
+        let scope = self
+            .scopes
+            .last_mut()
+            .expect("a tabela sempre mantém um escopo raiz");
+        if scope.contains_key(nome) {
             return Err(SymbolError {
                 nome: nome.to_owned(),
-                mensagem: format!(
-                    "variável '{}' declarada mais de uma vez",
-                    nome
-                ),
+                mensagem: format!("'{nome}' já foi declarado neste escopo"),
             });
         }
-
-        self.variaveis.insert(nome.to_owned(), tipo);
-
+        scope.insert(nome.to_owned(), Symbol { tipo });
         Ok(())
     }
 
-    pub fn insert_state(&mut self, nome: &str) -> Result<(), SymbolError> {
-        if self.contains_state(nome) {
-            return Err(SymbolError {
-                nome: nome.to_owned(),
-                mensagem: format!("estado '{}' declarado mais de uma vez", nome),
-            });
-        }
-
-        self.estados.push(nome.to_owned());
-
-        Ok(())
+    pub fn lookup(&self, nome: &str) -> Option<&Symbol> {
+        self.scopes.iter().rev().find_map(|scope| scope.get(nome))
     }
 
-    pub fn lookup(&self, nome: &str) -> Option<&Type> {
-        self.variaveis.get(nome)
+    pub fn lookup_type(&self, nome: &str) -> Option<&Type> {
+        self.lookup(nome).map(|symbol| &symbol.tipo)
     }
 
-    pub fn contains(&self, nome: &str) -> bool {
-        self.variaveis.contains_key(nome)
+    pub fn contains_in_current_scope(&self, nome: &str) -> bool {
+        self.scopes
+            .last()
+            .is_some_and(|scope| scope.contains_key(nome))
     }
 
-    pub fn contains_state(&self, nome: &str) -> bool {
-        self.estados.iter().any(|estado| estado == nome)
+    pub fn scope_depth(&self) -> usize {
+        self.scopes.len()
     }
+}
 
-    /// Estados na ordem de declaração; o primeiro é o inicial.
-    pub fn states(&self) -> &[String] {
-        &self.estados
-    }
-
-    pub fn len(&self) -> usize {
-        self.variaveis.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.variaveis.is_empty()
-    }
-
-    pub fn from_contract(
-        contract: &Contract,
-    ) -> Result<Self, Vec<SymbolError>> {
-        let mut table = Self {
-            variaveis: HashMap::with_capacity(contract.variaveis.len()),
-            estados: Vec::with_capacity(contract.estados.len()),
-        };
-        let mut errors = Vec::new();
-
-        for state in &contract.estados {
-            if let Err(error) = table.insert_state(&state.nome) {
-                errors.push(error);
-            }
-        }
-
-        for variable in &contract.variaveis {
-            if let Err(error) =
-                table.insert(&variable.nome, variable.tipo.clone())
-            {
-                errors.push(error);
-            }
-        }
-
-        if errors.is_empty() {
-            Ok(table)
-        } else {
-            Err(errors)
-        }
-    }
+pub fn function_key(module: &str, function: &str) -> String {
+    format!("{module}.{function}")
 }

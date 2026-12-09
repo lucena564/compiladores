@@ -1,3 +1,5 @@
+#![cfg(feature = "legacy-middle")]
+
 use contrato_simples::{
     ast::{Command, Comparator, Condition, Value},
     middle::{

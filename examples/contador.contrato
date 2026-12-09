@@ -1,12 +1,11 @@
-# Uma linguagem própria com aparência de YAML.
-contrato: Contador
-variaveis:
-  total: numero = 0
-funcoes:
-  incrementar:
-    passos:
-      - somar 1 em total
-  consultar:
-    retorna: numero
-    passos:
-      - retornar total
+contrato Contador {
+  variavel total: numero = 0;
+
+  funcao incrementar() {
+    total = total + 1;
+  }
+
+  funcao consultar() -> numero {
+    retornar total;
+  }
+}

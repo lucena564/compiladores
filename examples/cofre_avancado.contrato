@@ -1,0 +1,65 @@
+# Biblioteca auxiliar com recursão e condicionais
+biblioteca Matematica {
+  funcao fatorial(n: numero) -> numero {
+    se n <= 1 {
+      retornar 1;
+    } senao {
+      retornar n * fatorial(n - 1);
+    }
+  }
+
+  funcao calcular_taxa(valor: numero, percentual: numero) -> numero {
+    # Testa precedência: multiplicação e divisão antes da soma
+    variavel taxa: numero = valor * percentual / 100;
+    se taxa == 0 e valor > 0 {
+      retornar 1;
+    }
+    retornar taxa;
+  }
+}
+
+# Contrato principal que importa a biblioteca e usa laços + transferências
+contrato CofreAvancado {
+  importar Matematica;
+
+  variavel saldo: numero = 0;
+  variavel ativo: logico = verdadeiro;
+  variavel nome: texto = "Cofre Principal";
+
+  funcao depositar(valor: numero) {
+    exigir ativo e valor > 0;
+    saldo = saldo + valor;
+  }
+
+  funcao sacar(valor: numero, destino: endereco) -> numero {
+    exigir ativo e nao (valor == 0);
+    variavel taxa: numero = Matematica.calcular_taxa(valor, 5);
+    variavel total_debito: numero = valor + taxa;
+
+    exigir saldo >= total_debito;
+    saldo = saldo - total_debito;
+    transferir valor para destino;
+    retornar saldo;
+  }
+
+  funcao simular_rendimento(parcelas: numero, base: numero) -> numero {
+    variavel i: numero = 0;
+    variavel acumulado: numero = base;
+
+    enquanto i < parcelas {
+      acumulado = acumulado + (i + 1) * 2;
+      i = i + 1;
+    }
+
+    se acumulado > 100 ou parcelas == 0 {
+      retornar Matematica.fatorial(3);
+    } senao {
+      retornar acumulado;
+    }
+  }
+
+  funcao encerrar() {
+    ativo = falso;
+    retornar;
+  }
+}

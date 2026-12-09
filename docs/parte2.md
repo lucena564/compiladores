@@ -1,5 +1,10 @@
 # Etapa 2 — Middle-end (verificador semântico e de padrões de segurança)
 
+> **Estado da implementação:** este documento descreve o pipeline legado baseado
+> na AST v2. O parser atual produz AST v3; o middle-end e seus testes estão
+> isolados pela feature `legacy-middle` e ainda não foram adaptados. Os comandos
+> desta página não devem ser executados até essa migração.
+
 ## 1. Resumo em uma página
 
 O relatório de referência divide o transpilador em três fases:
@@ -477,7 +482,8 @@ Todo problema é reportado como um `Diagnostico`:
 
 ## 7. Resultado completo: o `cofre` antes e depois
 
-Execute `cargo run -- --ir examples/cofre.contrato`. A IR completa sai em JSON.
+Execute `cargo run --features legacy-middle -- --ir examples/cofre.contrato`.
+A IR completa sai em JSON.
 Abaixo, a função `sacar` em forma resumida:
 
 ```
@@ -527,7 +533,7 @@ o back-end se torna praticamente uma tradução direta, instrução por instruç
 
 ## 9. Testes
 
-`cargo test --locked` executa **37 testes**: 7 do front-end e 10 da tabela de
+`cargo test --locked --features legacy-middle` executa **37 testes**: 7 do front-end e 10 da tabela de
 símbolos e do `verify_ir`, todos da etapa anterior e ainda passando, além de
 **20 novos** em `tests/middle.rs`:
 
@@ -564,16 +570,16 @@ quebrar o contrato de propósito, está em
 
 ```sh
 # 1. Testes
-cargo test --locked
+cargo test --locked --features legacy-middle
 
 # 2. Contrato correto: IR completa, com guardas, verificações injetadas e catálogo
-cargo run -- --ir examples/cofre.contrato
+cargo run --features legacy-middle -- --ir examples/cofre.contrato
 
 # 3. Bug clássico de reentrância: efeito depois da transferência
-cargo run -- --ir examples/invalidos/reentrancia.contrato
+cargo run --features legacy-middle -- --ir examples/invalidos/reentrancia.contrato
 
 # 4. Máquina de estados com estado inalcançável
-cargo run -- --ir examples/invalidos/estado_inalcancavel.contrato
+cargo run --features legacy-middle -- --ir examples/invalidos/estado_inalcancavel.contrato
 
 # 5. Sem --ir, a CLI continua emitindo só a AST (comportamento da etapa 1)
 cargo run -- examples/contador.contrato

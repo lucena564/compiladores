@@ -1,31 +1,27 @@
-# Contrato Simples — etapas 1 e 2
+# Contrato Simples — front-end e validação semântica
 
-Contrato Simples é uma linguagem declarativa em português, com estrutura visual
-semelhante a YAML, destinada à especificação simplificada de contratos. O front-end
-em Rust reconhece arquivos `.contrato` e produz uma árvore sintática abstrata
-(AST), exportada em JSON. O middle-end analisa essa árvore em passes isolados
-(tipagem, máquina de estados, Checks-Effects-Interactions, reentrância e
-tratamento de erros) e emite uma IR validada. A geração de Solidity pertence à
-etapa 3.
+Contrato Simples é uma linguagem em português, com blocos delimitados por chaves,
+destinada à especificação de contratos e bibliotecas. O front-end em Rust reconhece
+arquivos `.contrato`, produz uma AST v3 e valida nomes, escopos e tipos antes de
+emitir JSON. O middle-end legado ainda depende da AST v2 e permanece isolado
+enquanto seus passes avançados são adaptados. A geração de Solidity é uma etapa
+posterior.
 
-A [fundamentação da etapa 1](docs/etapa-1.md) apresenta o planejamento, o contrato
-da AST e a comparação com o relatório de referência. A
-[documentação da etapa 2](docs/parte2.md) descreve o middle-end. O
-[handoff de arquitetura do backend](docs/arquitetura-backend-handoff.md)
-registra as lacunas e decisões necessárias para a futura geração de Solidity.
+Os documentos de etapas anteriores e o handoff do backend ainda registram
+decisões da arquitetura anterior e estão sendo atualizados para a AST v3.
 
-```yaml
-contrato: Contador
-variaveis:
-  total: numero = 0
-funcoes:
-  incrementar:
-    passos:
-      - somar 1 em total
-  consultar:
-    retorna: numero
-    passos:
-      - retornar total
+```text
+contrato Contador {
+  variavel total: numero = 0;
+
+  funcao incrementar() {
+    total = total + 1;
+  }
+
+  funcao consultar() -> numero {
+    retornar total;
+  }
+}
 ```
 
 ## Executar
@@ -36,10 +32,12 @@ baixa as dependências; `Cargo.lock` registra as versões utilizadas.
 ```sh
 cargo run -- examples/contador.contrato
 cargo run -- examples/cadastro.contrato
-cargo run -- --ir examples/cofre.contrato                    # middle-end: IR validada
-cargo run -- --ir examples/invalidos/reentrancia.contrato    # erro semântico
 cargo test --locked
 ```
+
+O comando `--ir` não está disponível nesta fase: o middle-end legado ainda usa
+tipos da AST v2. A validação semântica atual está em `src/verify.rs`; CEI,
+reentrância e geração de IR ficam para a adaptação do middle-end.
 
 Para salvar a AST após uma execução bem-sucedida:
 
@@ -55,40 +53,27 @@ o código de saída antes de consumir a AST.
 
 ## Regras da linguagem
 
-| Elemento | Sintaxe |
+| Construção | Forma atual |
 |---|---|
-| Contrato | `contrato: Nome` |
-| Variável | `nome: tipo = valor`, dentro de `variaveis` |
-| Função | `nome:`, dentro de `funcoes` |
-| Retorno declarado, opcional | `retorna: tipo`, antes de `passos` |
-| Atribuição | `- definir nome como valor` |
-| Soma | `- somar valor em nome` |
-| Retorno | `- retornar valor` |
-| Estados, opcional | `estados:` seguido de `  - Nome`; o primeiro é o inicial |
-| Guarda de estado, opcional | `quando: Estado`, antes de `retorna` |
-| Subtração | `- subtrair valor de nome` |
-| Verificação | `- exigir valor` ou `- exigir valor comparador valor` |
-| Transferência | `- transferir valor para endereco` |
-| Transição | `- mudar para Estado` |
+| Biblioteca | `biblioteca Nome { ... }` |
+| Contrato | `contrato Nome { ... }` |
+| Import | `importar Nome;` dentro do contrato |
+| Variável de estado | `variavel nome: tipo = expressao;` |
+| Função | `funcao nome(param: tipo) -> tipo { ... }` |
+| Variável local | `variavel nome: tipo = expressao;` |
+| Atribuição | `nome = expressao;` |
+| Condicional | `se expressao { ... } senao { ... }` |
+| Laço | `enquanto expressao { ... }` |
+| Verificação | `exigir expressao;` |
+| Transferência | `transferir valor para destino;` |
+| Retorno | `retornar expressao;` ou `retornar;` |
+| Chamada | `funcao(argumentos)` ou `Modulo.funcao(argumentos)` |
 
-- Comparadores: `igual a`, `diferente de`, `maior que`, `menor que`,
-  `maior ou igual a`, `menor ou igual a`.
-- Seções na ordem `contrato`, `estados` (opcional), `variaveis` (opcional), `funcoes`.
-- Pelo menos uma função e um passo por função. Se presente, `variaveis` exige uma declaração.
-- Indentação: declarações/funções com 2 espaços; `retorna`/`passos` com 4; comandos com 6.
-- Identificadores: letras ASCII ou `_` no início; depois letras, dígitos ou `_`.
-  Diferenciam maiúsculas/minúsculas; palavras reservadas não podem ser nomes.
-- Tipos: `numero`, `texto`, `logico`, `endereco`.
-- Valores: inteiro não negativo sem zeros à esquerda, texto entre aspas duplas,
-  `verdadeiro`, `falso` ou nome de referência. Texto aceita Unicode e escapes
-  `\"`, `\\`, `\n`, `\r`, `\t`.
-- Comentários começam com `#` fora de textos; linhas vazias são aceitas.
-- Quebras LF e CRLF são aceitas, inclusive última linha sem quebra.
-- Sem parâmetros, expressões aritméticas gerais, desvios condicionais ou laços.
-
-A linguagem utiliza gramática própria e um vocabulário formal restrito. A
-semelhança visual com YAML não implica compatibilidade com seus recursos gerais,
-como âncoras, aliases, tags ou estruturas arbitrárias.
+Tipos: `numero`, `texto`, `logico` e `endereco`. Expressões incluem literais,
+identificadores, chamadas, `-`/`nao` unários, `*`/`/`, `+`/`-`, comparações
+(`==`, `!=`, `<`, `<=`, `>` e `>=`) e operadores lógicos `e`/`ou`, respeitando
+precedência convencional da gramática. Blocos usam `{}`; comandos terminam em
+`;`. Comentários começam com `#`.
 
 ## Organização
 
@@ -96,21 +81,21 @@ como âncoras, aliases, tags ou estruturas arbitrárias.
 |---|---|
 | `src/grammar.pest` | Vocabulário e gramática; gera o parser |
 | `src/lib.rs` | Entrada pública e construção da AST |
-| `src/ast.rs` | Estruturas sintáticas compartilhadas |
-| `src/symbol_table.rs` | Tabela de símbolos (variáveis e estados) |
-| `src/verify.rs` | `verify_ir`: resolução de nomes e tipagem da AST |
-| `src/middle/` | Middle-end: IR, rebaixamento, passes e validação |
+| `src/ast.rs` | AST v3: programa, módulos, declarações, statements e expressões |
+| `src/symbol_table.rs` | Tabela de símbolos com escopos léxicos e assinaturas |
+| `src/verify.rs` | Validação semântica da AST v3 (`verify_program`) |
+| `src/middle/` | Middle-end legado ainda não adaptado à AST v3 |
 | `src/main.rs` | CLI de leitura de arquivo e saída JSON |
-| `examples/` | Contador, cadastro, cofre e exemplos inválidos |
-| `tests/` | Testes do front-end, da IR e do middle-end |
+| `examples/` | Exemplos atuais de contador e cadastro |
+| `tests/` | Testes de front-end e semântica; testes do middle-end legado ficam isolados |
 | `docs/etapa-1.md` | Análise, planejamento e limites da etapa 1 |
 | `docs/parte2.md` | Middle-end: passes, regras e decisões da etapa 2 |
 | `docs/fluxo_teste_parte2.md` | Roteiro de teste manual do middle-end |
 | `docs/arquitetura-backend-handoff.md` | Arquitetura atual, lacunas e decisões para o backend Solidity |
 
-A aceitação sintática indica conformidade com a estrutura da linguagem. Referências
-inexistentes, declarações duplicadas, incompatibilidades de tipos e violações de
-segurança são detectadas pelo middle-end (`--ir`), não pelo parser.
+A CLI emite a AST apenas após `verify_program` validar módulos, imports,
+declarações, referências, chamadas, operadores, tipos e retornos. Os passes
+avançados de segurança ainda não estão adaptados à AST v3.
 
 O parser é gerado automaticamente com Pest, que reúne reconhecimento léxico e
 sintático em uma gramática PEG. Essa escolha adapta a previsão do relatório de

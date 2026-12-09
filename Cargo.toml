@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2021"
 description = "Front-end e middle-end de uma linguagem declarativa para contratos"
 
+[features]
+default = []
+legacy-middle = []
+
 [dependencies]
 pest = "2.8"
 pest_derive = "2.8"

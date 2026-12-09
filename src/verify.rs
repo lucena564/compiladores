@@ -1,83 +1,102 @@
-use std::collections::HashSet;
-
-use crate::{
-    ast::{Command, Comparator, Condition, Contract, Function, Span, Type, Value},
-    symbol_table::SymbolTable,
+use std::{
+    collections::{HashMap, HashSet},
+    fmt,
 };
 
-#[derive(Debug, PartialEq)]
-pub struct IRError {
-    pub linha: usize,
-    pub coluna: usize,
+use crate::{
+    ast::{
+        BinaryOp, Contract, Expr, ExprKind, Function, Library, Program, Span, Stmt, StmtKind, Type,
+        UnaryOp, VERSAO_AST,
+    },
+    symbol_table::{function_key, FunctionSig, FunctionSignatures, SymbolTable},
+};
+
+const UINT256_MAX: &str =
+    "115792089237316195423570985008687907853269984665640564039457584007913129639935";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SemanticError {
+    pub origem: Span,
     pub mensagem: String,
 }
 
-impl IRError {
-    fn from_span(span: &Span, mensagem: impl Into<String>) -> Self {
+impl SemanticError {
+    fn new(origem: &Span, mensagem: impl Into<String>) -> Self {
         Self {
-            linha: span.linha,
-            coluna: span.coluna,
+            origem: origem.clone(),
             mensagem: mensagem.into(),
         }
     }
 }
 
-pub fn verify_ir(contract: &Contract) -> Result<(), Vec<IRError>> {
-    let mut errors = Vec::new();
+impl fmt::Display for SemanticError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{}:{}: {}",
+            self.origem.linha, self.origem.coluna, self.mensagem
+        )
+    }
+}
 
-    // Verificação básica do contrato.
-    if contract.nome.is_empty() {
-        errors.push(IRError::from_span(
-            &contract.origem,
-            "contrato deve possuir um nome",
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ModuleKind {
+    Library,
+    Contract,
+}
+
+struct ModuleContext<'a> {
+    nome: &'a str,
+    kind: ModuleKind,
+    imports: &'a HashSet<String>,
+    libraries: &'a HashSet<String>,
+    function_signatures: &'a FunctionSignatures,
+}
+
+pub fn verify_program(program: &Program) -> Result<(), Vec<SemanticError>> {
+    let mut errors = Vec::new();
+    if program.versao_ast != VERSAO_AST {
+        errors.push(SemanticError::new(
+            &program.origem,
+            format!(
+                "versão de AST incompatível: esperada {}, recebida {}",
+                VERSAO_AST, program.versao_ast
+            ),
         ));
     }
 
-    // Construção da tabela de símbolos.
-    let symbols = match SymbolTable::from_contract(contract) {
-        Ok(table) => table,
-        Err(symbol_errors) => {
-            for error in symbol_errors {
-                errors.push(IRError::from_span(
-                    &contract.origem,
-                    error.mensagem,
-                ));
-            }
-
-            return Err(errors);
-        }
-    };
-
-    // Verificação das inicializações das variáveis.
-    for variable in &contract.variaveis {
-        if let Err(error) = verify_value_type(
-            &variable.inicial,
-            &variable.tipo,
-            &symbols,
-            &variable.origem,
-        ) {
-            errors.push(error);
-        }
+    let mut module_names = HashSet::new();
+    for library in &program.bibliotecas {
+        register_module(
+            &library.nome,
+            &library.origem,
+            &mut module_names,
+            &mut errors,
+        );
+    }
+    for contract in &program.contratos {
+        register_module(
+            &contract.nome,
+            &contract.origem,
+            &mut module_names,
+            &mut errors,
+        );
     }
 
-    // Verificação de nomes de funções duplicados.
-    let mut function_names = HashSet::new();
+    let function_signatures =
+        collect_function_signatures(&program.bibliotecas, &program.contratos, &mut errors);
 
-    for function in &contract.funcoes {
-        if !function_names.insert(&function.nome) {
-            errors.push(IRError::from_span(
-                &function.origem,
-                format!(
-                    "função '{}' declarada mais de uma vez",
-                    function.nome
-                ),
-            ));
-        }
+    let libraries = program
+        .bibliotecas
+        .iter()
+        .map(|library| library.nome.clone())
+        .collect::<HashSet<_>>();
+
+    for library in &program.bibliotecas {
+        verify_library(library, &function_signatures, &mut errors);
     }
-
-    // Verificação das funções.
-    for function in &contract.funcoes {
-        verify_function(function, &symbols, &mut errors);
+    for contract in &program.contratos {
+        verify_contract(contract, &libraries, &function_signatures, &mut errors);
     }
 
     if errors.is_empty() {
@@ -87,253 +106,514 @@ pub fn verify_ir(contract: &Contract) -> Result<(), Vec<IRError>> {
     }
 }
 
-fn verify_function(
-    function: &Function,
-    symbols: &SymbolTable,
-    errors: &mut Vec<IRError>,
+fn register_module(
+    nome: &str,
+    origem: &Span,
+    module_names: &mut HashSet<String>,
+    errors: &mut Vec<SemanticError>,
 ) {
-    let mut has_return = false;
-
-    if let Some(estado) = &function.quando {
-        if !symbols.contains_state(estado) {
-            errors.push(IRError::from_span(
-                &function.origem,
-                format!("estado '{}' não foi declarado", estado),
-            ));
-        }
+    if nome.is_empty() {
+        errors.push(SemanticError::new(origem, "módulo deve possuir um nome"));
     }
-
-    for action in &function.passos {
-        match &action.comando {
-            Command::Definir { destino, valor } => {
-                let Some(destination_type) = symbols.lookup(destino) else {
-                    errors.push(IRError::from_span(
-                        &action.origem,
-                        format!(
-                            "variável '{}' não foi declarada",
-                            destino
-                        ),
-                    ));
-                    continue;
-                };
-
-                if let Err(error) = verify_value_type(
-                    valor,
-                    destination_type,
-                    symbols,
-                    &action.origem,
-                ) {
-                    errors.push(error);
-                }
-            }
-
-            Command::Somar { destino, valor }
-            | Command::Subtrair { destino, valor } => {
-                let Some(destination_type) = symbols.lookup(destino) else {
-                    errors.push(IRError::from_span(
-                        &action.origem,
-                        format!(
-                            "variável '{}' não foi declarada",
-                            destino
-                        ),
-                    ));
-                    continue;
-                };
-
-                if *destination_type != Type::Numero {
-                    errors.push(IRError::from_span(
-                        &action.origem,
-                        format!(
-                            "não é possível alterar '{}' aritmeticamente porque ela não é do tipo numero",
-                            destino
-                        ),
-                    ));
-                }
-
-                if let Err(error) = verify_value_type(
-                    valor,
-                    &Type::Numero,
-                    symbols,
-                    &action.origem,
-                ) {
-                    errors.push(error);
-                }
-            }
-
-            Command::Exigir { condicao } => {
-                if let Err(error) =
-                    verify_condition(condicao, symbols, &action.origem)
-                {
-                    errors.push(error);
-                }
-            }
-
-            Command::Transferir { valor, destino } => {
-                for (value, expected) in
-                    [(valor, Type::Numero), (destino, Type::Endereco)]
-                {
-                    if let Err(error) = verify_value_type(
-                        value,
-                        &expected,
-                        symbols,
-                        &action.origem,
-                    ) {
-                        errors.push(error);
-                    }
-                }
-            }
-
-            Command::MudarEstado { estado } => {
-                if !symbols.contains_state(estado) {
-                    errors.push(IRError::from_span(
-                        &action.origem,
-                        format!("estado '{}' não foi declarado", estado),
-                    ));
-                }
-            }
-
-            Command::Retornar { valor } => {
-                has_return = true;
-
-                match &function.retorna {
-                    Some(return_type) => {
-                        if let Err(error) = verify_value_type(
-                            valor,
-                            return_type,
-                            symbols,
-                            &action.origem,
-                        ) {
-                            errors.push(error);
-                        }
-                    }
-
-                    None => {
-                        errors.push(IRError::from_span(
-                            &action.origem,
-                            format!(
-                                "função '{}' não possui tipo de retorno",
-                                function.nome
-                            ),
-                        ));
-                    }
-                }
-            }
-        }
-    }
-
-    // Se a função declara retorno, deve possuir pelo menos um retornar.
-    if function.retorna.is_some() && !has_return {
-        errors.push(IRError::from_span(
-            &function.origem,
-            format!(
-                "função '{}' declara um retorno, mas não possui comando retornar",
-                function.nome
-            ),
+    if !module_names.insert(nome.to_owned()) {
+        errors.push(SemanticError::new(
+            origem,
+            format!("módulo '{nome}' declarado mais de uma vez"),
         ));
     }
 }
 
-fn verify_condition(
-    condicao: &Condition,
-    symbols: &SymbolTable,
-    span: &Span,
-) -> Result<(), IRError> {
-    match condicao {
-        Condition::Valor { valor } => {
-            verify_value_type(valor, &Type::Logico, symbols, span)
-        }
-
-        Condition::Comparacao {
-            esquerda,
-            operador,
-            direita,
-        } => {
-            match operador {
-                Comparator::Igual | Comparator::Diferente => {
-                    let left_type = value_type(esquerda, symbols, span)?;
-                    let right_type = value_type(direita, symbols, span)?;
-                    // Um literal de texto comparado a um endereco é lido como endereco.
-                    let expected = if right_type == Type::Endereco {
-                        right_type
-                    } else {
-                        left_type
-                    };
-                    verify_value_type(esquerda, &expected, symbols, span)?;
-                    verify_value_type(direita, &expected, symbols, span)
-                }
-                _ => {
-                    verify_value_type(esquerda, &Type::Numero, symbols, span)?;
-                    verify_value_type(direita, &Type::Numero, symbols, span)
-                }
+fn collect_function_signatures(
+    libraries: &[Library],
+    contracts: &[Contract],
+    errors: &mut Vec<SemanticError>,
+) -> FunctionSignatures {
+    let mut signatures = HashMap::new();
+    for (module, functions) in libraries
+        .iter()
+        .map(|library| (library.nome.as_str(), &library.funcoes))
+        .chain(
+            contracts
+                .iter()
+                .map(|contract| (contract.nome.as_str(), &contract.funcoes)),
+        )
+    {
+        let mut names = HashSet::new();
+        for function in functions {
+            if function.nome.is_empty() {
+                errors.push(SemanticError::new(
+                    &function.origem,
+                    "função deve possuir um nome",
+                ));
             }
+            if !names.insert(function.nome.as_str()) {
+                errors.push(SemanticError::new(
+                    &function.origem,
+                    format!(
+                        "função '{}' declarada mais de uma vez no módulo '{module}'",
+                        function.nome
+                    ),
+                ));
+                continue;
+            }
+            signatures.insert(
+                function_key(module, &function.nome),
+                FunctionSig {
+                    parametros: function
+                        .parametros
+                        .iter()
+                        .map(|parameter| parameter.tipo.clone())
+                        .collect(),
+                    retorna: function.retorna.clone(),
+                },
+            );
         }
+    }
+    signatures
+}
+
+fn verify_library(
+    library: &Library,
+    signatures: &FunctionSignatures,
+    errors: &mut Vec<SemanticError>,
+) {
+    let imports = HashSet::new();
+    let libraries = HashSet::new();
+    let symbols = SymbolTable::new();
+    let context = ModuleContext {
+        nome: &library.nome,
+        kind: ModuleKind::Library,
+        imports: &imports,
+        libraries: &libraries,
+        function_signatures: signatures,
+    };
+    for function in &library.funcoes {
+        verify_function(function, &symbols, &context, errors);
     }
 }
 
-/// Tipo de um valor; referências são resolvidas pela tabela de símbolos.
-pub fn value_type(
-    value: &Value,
+fn verify_contract(
+    contract: &Contract,
+    libraries: &HashSet<String>,
+    signatures: &FunctionSignatures,
+    errors: &mut Vec<SemanticError>,
+) {
+    let mut imports = HashSet::new();
+    for import in &contract.imports {
+        if !imports.insert(import.clone()) {
+            errors.push(SemanticError::new(
+                &contract.origem,
+                format!("biblioteca '{import}' importada mais de uma vez"),
+            ));
+        }
+        if !libraries.contains(import) {
+            errors.push(SemanticError::new(
+                &contract.origem,
+                format!("biblioteca '{import}' não foi declarada no programa"),
+            ));
+        }
+    }
+
+    let mut symbols = SymbolTable::new();
+    let function_names = contract
+        .funcoes
+        .iter()
+        .map(|function| function.nome.as_str())
+        .collect::<HashSet<_>>();
+    for variable in &contract.variaveis {
+        if function_names.contains(variable.nome.as_str()) {
+            errors.push(SemanticError::new(
+                &variable.origem,
+                format!(
+                    "variável '{}' colide com o nome de uma função do contrato",
+                    variable.nome
+                ),
+            ));
+        }
+        if let Err(error) = symbols.insert(&variable.nome, variable.tipo.clone()) {
+            errors.push(SemanticError::new(&variable.origem, error.mensagem));
+        }
+    }
+
+    let context = ModuleContext {
+        nome: &contract.nome,
+        kind: ModuleKind::Contract,
+        imports: &imports,
+        libraries,
+        function_signatures: signatures,
+    };
+    for variable in &contract.variaveis {
+        if let Err(error) = check_expr_as(&variable.inicial, &variable.tipo, &symbols, &context) {
+            errors.push(error);
+        }
+    }
+
+    for function in &contract.funcoes {
+        verify_function(function, &symbols, &context, errors);
+    }
+}
+
+fn verify_function(
+    function: &Function,
+    module_symbols: &SymbolTable,
+    context: &ModuleContext<'_>,
+    errors: &mut Vec<SemanticError>,
+) {
+    let mut symbols = module_symbols.clone();
+    symbols.push_scope();
+
+    for parameter in &function.parametros {
+        if let Err(error) = symbols.insert(&parameter.nome, parameter.tipo.clone()) {
+            errors.push(SemanticError::new(&parameter.origem, error.mensagem));
+        }
+    }
+
+    check_block(
+        &function.corpo,
+        &mut symbols,
+        function,
+        context,
+        true,
+        errors,
+    );
+}
+
+fn check_block(
+    statements: &[Stmt],
+    symbols: &mut SymbolTable,
+    function: &Function,
+    context: &ModuleContext<'_>,
+    nested_scope: bool,
+    errors: &mut Vec<SemanticError>,
+) {
+    if nested_scope {
+        symbols.push_scope();
+    }
+    for statement in statements {
+        if let Err(error) = check_stmt(statement, symbols, function, context, errors) {
+            errors.push(error);
+        }
+    }
+    if nested_scope {
+        symbols.pop_scope();
+    }
+}
+
+fn check_stmt(
+    statement: &Stmt,
+    symbols: &mut SymbolTable,
+    function: &Function,
+    context: &ModuleContext<'_>,
+    errors: &mut Vec<SemanticError>,
+) -> Result<(), SemanticError> {
+    match &statement.kind {
+        StmtKind::VarLocal {
+            nome,
+            tipo,
+            inicial,
+        } => {
+            check_expr_as(inicial, tipo, symbols, context)?;
+            symbols
+                .insert(nome, tipo.clone())
+                .map_err(|error| SemanticError::new(&statement.origem, error.mensagem))
+        }
+        StmtKind::Atribuir { destino, valor } => {
+            let Some(symbol) = symbols.lookup(destino) else {
+                return Err(SemanticError::new(
+                    &statement.origem,
+                    format!("identificador '{destino}' não foi declarado"),
+                ));
+            };
+            let expected = symbol.tipo.clone();
+            check_expr_as(valor, &expected, symbols, context).map(|_| ())
+        }
+        StmtKind::Se {
+            condicao,
+            entao,
+            senao,
+        } => {
+            if let Err(error) = check_expr_as(condicao, &Type::Logico, symbols, context) {
+                errors.push(error);
+            }
+            check_block(entao, symbols, function, context, true, errors);
+            if let Some(senao) = senao {
+                check_block(senao, symbols, function, context, true, errors);
+            }
+            Ok(())
+        }
+        StmtKind::Enquanto { condicao, corpo } => {
+            if let Err(error) = check_expr_as(condicao, &Type::Logico, symbols, context) {
+                errors.push(error);
+            }
+            check_block(corpo, symbols, function, context, true, errors);
+            Ok(())
+        }
+        StmtKind::Exigir { condicao } => {
+            check_expr_as(condicao, &Type::Logico, symbols, context)?;
+            Ok(())
+        }
+        StmtKind::Transferir { valor, destino } => {
+            check_expr_as(valor, &Type::Numero, symbols, context)?;
+            check_expr_as(destino, &Type::Endereco, symbols, context)?;
+            Ok(())
+        }
+        StmtKind::Retornar { valor } => match (&function.retorna, valor) {
+            (Some(expected), Some(value)) => {
+                check_expr_as(value, expected, symbols, context)?;
+                Ok(())
+            }
+            (Some(_), None) => Err(SemanticError::new(
+                &statement.origem,
+                format!("função '{}' exige um valor de retorno", function.nome),
+            )),
+            (None, Some(_)) => Err(SemanticError::new(
+                &statement.origem,
+                format!(
+                    "função '{}' não declara tipo de retorno e não pode retornar valor",
+                    function.nome
+                ),
+            )),
+            (None, None) => Ok(()),
+        },
+        StmtKind::ExprStmt { expr } => match expr.kind {
+            ExprKind::Chamada { .. } => check_call(expr, symbols, context).map(|_| ()),
+            _ => Err(SemanticError::new(
+                &statement.origem,
+                "uma expressão isolada como comando deve ser uma chamada de função",
+            )),
+        },
+    }
+}
+
+fn check_expr_as(
+    expression: &Expr,
+    expected: &Type,
     symbols: &SymbolTable,
-    span: &Span,
-) -> Result<Type, IRError> {
-    match value {
-        Value::Numero(_) => Ok(Type::Numero),
-        Value::Texto(_) => Ok(Type::Texto),
-        Value::Logico(_) => Ok(Type::Logico),
-        Value::Referencia(name) => symbols.lookup(name).cloned().ok_or_else(|| {
-            IRError::from_span(
-                span,
-                format!("variável '{}' não foi declarada", name),
+    context: &ModuleContext<'_>,
+) -> Result<Type, SemanticError> {
+    if let (Type::Endereco, ExprKind::Texto(text)) = (expected, &expression.kind) {
+        if !is_address_literal(text) {
+            return Err(SemanticError::new(
+                &expression.origem,
+                format!("literal de endereço inválido: '{text}'"),
+            ));
+        }
+        return Ok(Type::Endereco);
+    }
+
+    let actual = check_expr(expression, symbols, context)?;
+    if &actual != expected {
+        return Err(type_mismatch(&expression.origem, expected, &actual));
+    }
+    Ok(actual)
+}
+
+fn check_expr(
+    expression: &Expr,
+    symbols: &SymbolTable,
+    context: &ModuleContext<'_>,
+) -> Result<Type, SemanticError> {
+    match &expression.kind {
+        ExprKind::Numero(value) => {
+            if !fits_uint256(value) {
+                return Err(SemanticError::new(
+                    &expression.origem,
+                    format!("literal numérico '{value}' excede o limite de uint256"),
+                ));
+            }
+            Ok(Type::Numero)
+        }
+        ExprKind::Texto(_) => Ok(Type::Texto),
+        ExprKind::Logico(_) => Ok(Type::Logico),
+        ExprKind::Identificador(name) => symbols.lookup_type(name).cloned().ok_or_else(|| {
+            SemanticError::new(
+                &expression.origem,
+                format!("identificador '{name}' não foi declarado"),
+            )
+        }),
+        ExprKind::Unaria { op, expr } => {
+            let expected = match op {
+                UnaryOp::Neg => Type::Numero,
+                UnaryOp::Nao => Type::Logico,
+            };
+            check_expr_as(expr, &expected, symbols, context)?;
+            Ok(expected)
+        }
+        ExprKind::Binaria {
+            esquerda,
+            op,
+            direita,
+        } => match op {
+            BinaryOp::Soma | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div => {
+                let left = check_expr(esquerda, symbols, context)?;
+                let right = check_expr(direita, symbols, context)?;
+                require_type_pair(&expression.origem, Type::Numero, &left, &right)?;
+                Ok(Type::Numero)
+            }
+            BinaryOp::E | BinaryOp::Ou => {
+                let left = check_expr(esquerda, symbols, context)?;
+                let right = check_expr(direita, symbols, context)?;
+                require_type_pair(&expression.origem, Type::Logico, &left, &right)?;
+                Ok(Type::Logico)
+            }
+            BinaryOp::Menor | BinaryOp::MenorIgual | BinaryOp::Maior | BinaryOp::MaiorIgual => {
+                let left = check_expr(esquerda, symbols, context)?;
+                let right = check_expr(direita, symbols, context)?;
+                require_type_pair(&expression.origem, Type::Numero, &left, &right)?;
+                Ok(Type::Logico)
+            }
+            BinaryOp::Igual | BinaryOp::Diferente => {
+                let left = check_expr(esquerda, symbols, context)?;
+                let right = check_expr(direita, symbols, context)?;
+                let (left, right) = match (&left, &right) {
+                    (Type::Texto, Type::Endereco) => (
+                        check_expr_as(esquerda, &Type::Endereco, symbols, context)?,
+                        right,
+                    ),
+                    (Type::Endereco, Type::Texto) => (
+                        left,
+                        check_expr_as(direita, &Type::Endereco, symbols, context)?,
+                    ),
+                    _ => (left, right),
+                };
+                if left != right {
+                    return Err(SemanticError::new(
+                        &expression.origem,
+                        format!(
+                            "comparação exige operandos do mesmo tipo; recebeu {} e {}",
+                            type_name(&left),
+                            type_name(&right)
+                        ),
+                    ));
+                }
+                if left == Type::Texto {
+                    return Err(SemanticError::new(
+                        &expression.origem,
+                        "comparação direta de texto não é suportada pelo backend Solidity",
+                    ));
+                }
+                Ok(Type::Logico)
+            }
+        },
+        ExprKind::Chamada { .. } => check_call(expression, symbols, context)?.ok_or_else(|| {
+            SemanticError::new(
+                &expression.origem,
+                "função sem retorno não pode ser usada como expressão",
             )
         }),
     }
 }
 
-fn verify_value_type(
-    value: &Value,
-    expected_type: &Type,
+fn check_call(
+    expression: &Expr,
     symbols: &SymbolTable,
-    span: &Span,
-) -> Result<(), IRError> {
-    // Literais de endereco chegam como texto e precisam ter o formato EVM.
-    if let (Value::Texto(text), Type::Endereco) = (value, expected_type) {
-        if !is_address_literal(text) {
-            return Err(IRError::from_span(
-                span,
-                format!(
-                    "endereço inválido \"{}\": esperado 0x seguido de 40 dígitos hexadecimais",
-                    text
-                ),
+    context: &ModuleContext<'_>,
+) -> Result<Option<Type>, SemanticError> {
+    let ExprKind::Chamada {
+        modulo,
+        funcao,
+        args,
+    } = &expression.kind
+    else {
+        return Err(SemanticError::new(
+            &expression.origem,
+            "nó de chamada esperado",
+        ));
+    };
+
+    let target_module = if let Some(module) = modulo {
+        if context.kind != ModuleKind::Contract
+            || !context.libraries.contains(module)
+            || !context.imports.contains(module)
+        {
+            return Err(SemanticError::new(
+                &expression.origem,
+                format!("módulo '{module}' não foi importado neste escopo"),
             ));
         }
-        return Ok(());
-    }
-
-    let actual_type = value_type(value, symbols, span)?;
-
-    verify_compatible_types(&actual_type, expected_type, span)
-}
-
-pub fn is_address_literal(text: &str) -> bool {
-    text.len() == 42
-        && text.starts_with("0x")
-        && text[2..].chars().all(|c| c.is_ascii_hexdigit())
-}
-
-fn verify_compatible_types(
-    actual_type: &Type,
-    expected_type: &Type,
-    span: &Span,
-) -> Result<(), IRError> {
-    if actual_type == expected_type {
-        Ok(())
+        module.as_str()
     } else {
-        Err(IRError::from_span(
+        context.nome
+    };
+    let key = function_key(target_module, funcao);
+    let Some(signature) = context.function_signatures.get(&key) else {
+        return Err(SemanticError::new(
+            &expression.origem,
+            format!("função '{key}' não foi declarada"),
+        ));
+    };
+
+    if args.len() != signature.parametros.len() {
+        return Err(SemanticError::new(
+            &expression.origem,
+            format!(
+                "função '{key}' espera {} argumento(s), recebeu {}",
+                signature.parametros.len(),
+                args.len()
+            ),
+        ));
+    }
+    for (argument, expected) in args.iter().zip(&signature.parametros) {
+        check_expr_as(argument, expected, symbols, context)?;
+    }
+    Ok(signature.retorna.clone())
+}
+
+fn require_type_pair(
+    span: &Span,
+    expected: Type,
+    left: &Type,
+    right: &Type,
+) -> Result<(), SemanticError> {
+    if left != &expected || right != &expected {
+        return Err(SemanticError::new(
             span,
             format!(
-                "tipo incompatível: esperado {:?}, encontrado {:?}",
-                expected_type, actual_type
+                "operador exige operandos do tipo {}; recebeu {} e {}",
+                type_name(&expected),
+                type_name(left),
+                type_name(right)
             ),
-        ))
+        ));
     }
+    Ok(())
+}
+
+fn type_mismatch(span: &Span, expected: &Type, actual: &Type) -> SemanticError {
+    SemanticError::new(
+        span,
+        format!(
+            "tipo incompatível: esperado {}, recebido {}",
+            type_name(expected),
+            type_name(actual)
+        ),
+    )
+}
+
+fn type_name(ty: &Type) -> &'static str {
+    match ty {
+        Type::Numero => "numero",
+        Type::Texto => "texto",
+        Type::Logico => "logico",
+        Type::Endereco => "endereco",
+    }
+}
+
+fn fits_uint256(value: &str) -> bool {
+    let normalized = value.trim_start_matches('0');
+    let normalized = if normalized.is_empty() {
+        "0"
+    } else {
+        normalized
+    };
+    normalized.len() < UINT256_MAX.len()
+        || (normalized.len() == UINT256_MAX.len() && normalized <= UINT256_MAX)
+}
+
+fn is_address_literal(text: &str) -> bool {
+    text.len() == 42
+        && text.starts_with("0x")
+        && text[2..]
+            .chars()
+            .all(|character| character.is_ascii_hexdigit())
 }

@@ -1,9 +1,13 @@
 pub mod ast;
+#[cfg(feature = "legacy-middle")]
 pub mod middle;
 pub mod symbol_table;
 pub mod verify;
 
-use ast::*;
+use crate::ast::{
+    BinaryOp, Contract, Expr, ExprKind, Function, Library, Param, Program, Span, Stmt, StmtKind,
+    Type, UnaryOp, Variable, VERSAO_AST,
+};
 use pest::{iterators::Pair, Parser};
 use pest_derive::Parser;
 
@@ -11,12 +15,30 @@ use pest_derive::Parser;
 #[grammar = "grammar.pest"]
 struct LanguageParser;
 
+fn is_keyword(rule: Rule) -> bool {
+    matches!(
+        rule,
+        Rule::kw_biblioteca
+            | Rule::kw_importar
+            | Rule::kw_contrato
+            | Rule::kw_variavel
+            | Rule::kw_funcao
+            | Rule::kw_se
+            | Rule::kw_senao
+            | Rule::kw_enquanto
+            | Rule::kw_exigir
+            | Rule::kw_transferir
+            | Rule::kw_para
+            | Rule::kw_retornar
+    )
+}
+
 fn span(pair: &Pair<'_, Rule>, original_len: usize) -> Span {
-    let s = pair.as_span();
-    let (linha, coluna) = s.start_pos().line_col();
+    let source_span = pair.as_span();
+    let (linha, coluna) = source_span.start_pos().line_col();
     Span {
-        inicio: s.start().min(original_len),
-        fim: s.end().min(original_len),
+        inicio: source_span.start().min(original_len),
+        fim: source_span.end().min(original_len),
         linha,
         coluna,
     }
@@ -32,165 +54,359 @@ fn kind(pair: Pair<'_, Rule>) -> Type {
     }
 }
 
-fn value(pair: Pair<'_, Rule>) -> Value {
-    match pair.as_rule() {
-        Rule::number => Value::Numero(pair.as_str().to_owned()),
-        Rule::boolean => Value::Logico(pair.as_str() == "verdadeiro"),
-        Rule::identifier => Value::Referencia(pair.as_str().to_owned()),
-        Rule::string => Value::Texto(
-            serde_json::from_str(pair.as_str()).expect("escapes garantidos pela gramática"),
-        ),
-        _ => unreachable!("valor garantido pela gramática"),
-    }
-}
-
-fn comparator(pair: Pair<'_, Rule>) -> Comparator {
+fn binary_op(pair: Pair<'_, Rule>) -> BinaryOp {
     match pair.as_str() {
-        "igual a" => Comparator::Igual,
-        "diferente de" => Comparator::Diferente,
-        "maior que" => Comparator::Maior,
-        "menor que" => Comparator::Menor,
-        "maior ou igual a" => Comparator::MaiorOuIgual,
-        "menor ou igual a" => Comparator::MenorOuIgual,
-        _ => unreachable!("comparador garantido pela gramática"),
+        "+" => BinaryOp::Soma,
+        "-" => BinaryOp::Sub,
+        "*" => BinaryOp::Mul,
+        "/" => BinaryOp::Div,
+        "==" => BinaryOp::Igual,
+        "!=" => BinaryOp::Diferente,
+        "<" => BinaryOp::Menor,
+        "<=" => BinaryOp::MenorIgual,
+        ">" => BinaryOp::Maior,
+        ">=" => BinaryOp::MaiorIgual,
+        "e" => BinaryOp::E,
+        "ou" => BinaryOp::Ou,
+        _ => unreachable!("operador garantido pela gramática"),
     }
 }
 
-fn operands_name(operands: &mut pest::iterators::Pairs<'_, Rule>) -> String {
-    operands.next().unwrap().as_str().to_owned()
+fn expression(pair: Pair<'_, Rule>, original_len: usize) -> Expr {
+    let origem = span(&pair, original_len);
+    match pair.as_rule() {
+        Rule::expr
+        | Rule::logic_or
+        | Rule::logic_and
+        | Rule::equality
+        | Rule::comparison
+        | Rule::term
+        | Rule::factor => {
+            let mut parts = pair.into_inner();
+            let mut left = expression(parts.next().expect("expressão com operando"), original_len);
+            while let Some(operator) = parts.next() {
+                let right = expression(parts.next().expect("operando após operador"), original_len);
+                let node_origin = Span {
+                    inicio: left.origem.inicio,
+                    fim: right.origem.fim,
+                    linha: left.origem.linha,
+                    coluna: left.origem.coluna,
+                };
+                left = Expr {
+                    kind: ExprKind::Binaria {
+                        esquerda: Box::new(left),
+                        op: binary_op(operator),
+                        direita: Box::new(right),
+                    },
+                    origem: node_origin,
+                };
+            }
+            left.origem = origem;
+            left
+        }
+        Rule::unary => {
+            let mut parts = pair.into_inner();
+            let first = parts.next().expect("expressão unária com operando");
+            if first.as_rule() == Rule::op_unary {
+                let operator = match first.as_str() {
+                    "-" => UnaryOp::Neg,
+                    "nao" => UnaryOp::Nao,
+                    _ => unreachable!("operador unário garantido pela gramática"),
+                };
+                let operand = expression(parts.next().expect("operando unário"), original_len);
+                Expr {
+                    kind: ExprKind::Unaria {
+                        op: operator,
+                        expr: Box::new(operand),
+                    },
+                    origem,
+                }
+            } else {
+                let mut expression = expression(first, original_len);
+                expression.origem = origem;
+                expression
+            }
+        }
+        Rule::call => {
+            let mut identifiers = Vec::new();
+            let mut args = Vec::new();
+            for part in pair.into_inner() {
+                match part.as_rule() {
+                    Rule::identifier => identifiers.push(part.as_str().to_owned()),
+                    Rule::arg_list => {
+                        args = part
+                            .into_inner()
+                            .map(|arg| expression(arg, original_len))
+                            .collect();
+                    }
+                    _ => unreachable!("parte de chamada garantida pela gramática"),
+                }
+            }
+            let (modulo, funcao) = match identifiers.as_slice() {
+                [funcao] => (None, funcao.clone()),
+                [modulo, funcao] => (Some(modulo.clone()), funcao.clone()),
+                _ => unreachable!("chamada contém nome de função"),
+            };
+            Expr {
+                kind: ExprKind::Chamada {
+                    modulo,
+                    funcao,
+                    args,
+                },
+                origem,
+            }
+        }
+        Rule::number => Expr {
+            kind: ExprKind::Numero(pair.as_str().to_owned()),
+            origem,
+        },
+        Rule::boolean => Expr {
+            kind: ExprKind::Logico(pair.as_str() == "verdadeiro"),
+            origem,
+        },
+        Rule::identifier => Expr {
+            kind: ExprKind::Identificador(pair.as_str().to_owned()),
+            origem,
+        },
+        Rule::string => Expr {
+            kind: ExprKind::Texto(
+                serde_json::from_str(pair.as_str())
+                    .expect("escapes de texto garantidos pela gramática"),
+            ),
+            origem,
+        },
+        _ => unreachable!("expressão garantida pela gramática"),
+    }
 }
 
-fn command(pair: Pair<'_, Rule>) -> Command {
-    let rule = pair.as_rule();
-    let mut operands = pair.into_inner();
-    match rule {
-        Rule::assign => {
-            let destino = operands_name(&mut operands);
-            Command::Definir {
-                destino,
-                valor: value(operands.next().unwrap()),
+fn parse_param(pair: Pair<'_, Rule>, original_len: usize) -> Param {
+    let origem = span(&pair, original_len);
+    let mut parts = pair.into_inner();
+    Param {
+        nome: parts
+            .next()
+            .expect("parâmetro com nome")
+            .as_str()
+            .to_owned(),
+        tipo: kind(parts.next().expect("parâmetro com tipo")),
+        origem,
+    }
+}
+
+fn parse_block(pair: Pair<'_, Rule>, original_len: usize) -> Vec<Stmt> {
+    pair.into_inner()
+        .map(|stmt| parse_stmt(stmt, original_len))
+        .collect()
+}
+
+fn parse_stmt(pair: Pair<'_, Rule>, original_len: usize) -> Stmt {
+    let origem = span(&pair, original_len);
+    let kind = match pair.as_rule() {
+        Rule::var_local => {
+            let mut parts = pair.into_inner().filter(|part| !is_keyword(part.as_rule()));
+            StmtKind::VarLocal {
+                nome: parts
+                    .next()
+                    .expect("variável local com nome")
+                    .as_str()
+                    .to_owned(),
+                tipo: kind(parts.next().expect("variável local com tipo")),
+                inicial: expression(
+                    parts.next().expect("variável local inicializada"),
+                    original_len,
+                ),
             }
         }
-        Rule::add => {
-            let valor = value(operands.next().unwrap());
-            Command::Somar {
-                destino: operands_name(&mut operands),
-                valor,
+        Rule::assign_stmt => {
+            let mut parts = pair.into_inner();
+            StmtKind::Atribuir {
+                destino: parts
+                    .next()
+                    .expect("atribuição com destino")
+                    .as_str()
+                    .to_owned(),
+                valor: expression(parts.next().expect("atribuição com valor"), original_len),
             }
         }
-        Rule::subtract => {
-            let valor = value(operands.next().unwrap());
-            Command::Subtrair {
-                destino: operands_name(&mut operands),
-                valor,
+        Rule::if_stmt => {
+            let mut parts = pair.into_inner().filter(|part| !is_keyword(part.as_rule()));
+            let condicao = expression(
+                parts.next().expect("condicional com condição"),
+                original_len,
+            );
+            let entao = parse_block(parts.next().expect("condicional com bloco"), original_len);
+            let senao = parts.next().map(|block| parse_block(block, original_len));
+            StmtKind::Se {
+                condicao,
+                entao,
+                senao,
             }
         }
-        Rule::require => {
-            let esquerda = value(operands.next().unwrap());
-            let condicao = match operands.next() {
-                Some(operador) => Condition::Comparacao {
-                    esquerda,
-                    operador: comparator(operador),
-                    direita: value(operands.next().unwrap()),
-                },
-                None => Condition::Valor { valor: esquerda },
-            };
-            Command::Exigir { condicao }
-        }
-        Rule::transfer => {
-            let valor = value(operands.next().unwrap());
-            Command::Transferir {
-                valor,
-                destino: value(operands.next().unwrap()),
+        Rule::while_stmt => {
+            let mut parts = pair.into_inner().filter(|part| !is_keyword(part.as_rule()));
+            StmtKind::Enquanto {
+                condicao: expression(parts.next().expect("laço com condição"), original_len),
+                corpo: parse_block(parts.next().expect("laço com bloco"), original_len),
             }
         }
-        Rule::transition => Command::MudarEstado {
-            estado: operands_name(&mut operands),
+        Rule::require_stmt => StmtKind::Exigir {
+            condicao: expression(
+                pair.into_inner()
+                    .find(|part| !is_keyword(part.as_rule()))
+                    .expect("exigir com expressão"),
+                original_len,
+            ),
         },
-        Rule::return_value => Command::Retornar {
-            valor: value(operands.next().unwrap()),
+        Rule::transfer_stmt => {
+            let mut parts = pair.into_inner().filter(|part| !is_keyword(part.as_rule()));
+            StmtKind::Transferir {
+                valor: expression(parts.next().expect("transferência com valor"), original_len),
+                destino: expression(
+                    parts.next().expect("transferência com destino"),
+                    original_len,
+                ),
+            }
+        }
+        Rule::return_stmt => StmtKind::Retornar {
+            valor: pair
+                .into_inner()
+                .find(|part| !is_keyword(part.as_rule()))
+                .map(|value| expression(value, original_len)),
+        },
+        Rule::expr_stmt => StmtKind::ExprStmt {
+            expr: expression(
+                pair.into_inner().next().expect("expressão como comando"),
+                original_len,
+            ),
         },
         _ => unreachable!("comando garantido pela gramática"),
+    };
+    Stmt { kind, origem }
+}
+
+fn parse_function(pair: Pair<'_, Rule>, original_len: usize) -> Function {
+    let origem = span(&pair, original_len);
+    let mut parts = pair.into_inner().filter(|part| !is_keyword(part.as_rule()));
+    let nome = parts.next().expect("função com nome").as_str().to_owned();
+    let mut parametros = Vec::new();
+    let mut retorna = None;
+    let mut corpo = Vec::new();
+
+    for part in parts {
+        match part.as_rule() {
+            Rule::param_list => {
+                parametros = part
+                    .into_inner()
+                    .map(|param| parse_param(param, original_len))
+                    .collect();
+            }
+            Rule::kind => retorna = Some(kind(part)),
+            Rule::block => corpo = parse_block(part, original_len),
+            _ => unreachable!("parte de função garantida pela gramática"),
+        }
+    }
+
+    Function {
+        nome,
+        parametros,
+        retorna,
+        corpo,
+        origem,
     }
 }
 
-/// Reconhece apenas sintaxe. Referências e compatibilidade de tipos ficam para a etapa 2.
-pub fn parse(source: &str) -> Result<Contract, String> {
-    // Aceita a última linha sem quebra, sem deslocar os bytes anteriores.
-    let normalized = if source.ends_with('\n') {
-        source.to_owned()
-    } else {
-        format!("{source}\n")
-    };
-    let mut parsed = LanguageParser::parse(Rule::document, &normalized)
-        .map_err(|e| format!("Erro de sintaxe:\n{e}"))?;
-    let document = parsed.next().expect("documento reconhecido");
-    let mut contract = Contract {
-        versao_ast: 2,
-        nome: String::new(),
-        estados: Vec::new(),
-        variaveis: Vec::new(),
-        funcoes: Vec::new(),
-        origem: span(&document, source.len()),
-    };
-    for section in document.into_inner() {
-        match section.as_rule() {
-            Rule::contract => {
-                contract.nome = section.into_inner().next().unwrap().as_str().to_owned();
+fn parse_library(pair: Pair<'_, Rule>, original_len: usize) -> Library {
+    let origem = span(&pair, original_len);
+    let mut parts = pair.into_inner().filter(|part| !is_keyword(part.as_rule()));
+    let nome = parts
+        .next()
+        .expect("biblioteca com nome")
+        .as_str()
+        .to_owned();
+    let funcoes = parts
+        .map(|function| parse_function(function, original_len))
+        .collect();
+    Library {
+        nome,
+        funcoes,
+        origem,
+    }
+}
+
+fn parse_contract(pair: Pair<'_, Rule>, original_len: usize) -> Contract {
+    let origem = span(&pair, original_len);
+    let mut parts = pair.into_inner().filter(|part| !is_keyword(part.as_rule()));
+    let nome = parts.next().expect("contrato com nome").as_str().to_owned();
+    let mut imports = Vec::new();
+    let mut variaveis = Vec::new();
+    let mut funcoes = Vec::new();
+
+    for part in parts {
+        match part.as_rule() {
+            Rule::import_stmt => {
+                imports.push(
+                    part.into_inner()
+                        .find(|child| !is_keyword(child.as_rule()))
+                        .expect("import com nome")
+                        .as_str()
+                        .to_owned(),
+                );
             }
-            Rule::states => {
-                for state in section.into_inner() {
-                    let origem = span(&state, source.len());
-                    contract.estados.push(State {
-                        nome: state.into_inner().next().unwrap().as_str().to_owned(),
-                        origem,
-                    });
-                }
+            Rule::var_decl => {
+                let origem = span(&part, original_len);
+                let mut declaration = part
+                    .into_inner()
+                    .filter(|child| !is_keyword(child.as_rule()));
+                variaveis.push(Variable {
+                    nome: declaration
+                        .next()
+                        .expect("variável com nome")
+                        .as_str()
+                        .to_owned(),
+                    tipo: kind(declaration.next().expect("variável com tipo")),
+                    inicial: expression(
+                        declaration.next().expect("variável com inicializador"),
+                        original_len,
+                    ),
+                    origem,
+                });
             }
-            Rule::variables => {
-                for variable in section.into_inner() {
-                    let origem = span(&variable, source.len());
-                    let mut parts = variable.into_inner();
-                    contract.variaveis.push(Variable {
-                        nome: parts.next().unwrap().as_str().to_owned(),
-                        tipo: kind(parts.next().unwrap()),
-                        inicial: value(parts.next().unwrap()),
-                        origem,
-                    });
-                }
-            }
-            Rule::functions => {
-                for function in section.into_inner() {
-                    let origem = span(&function, source.len());
-                    let mut parts = function.into_inner();
-                    let mut function = Function {
-                        nome: parts.next().unwrap().as_str().to_owned(),
-                        quando: None,
-                        retorna: None,
-                        passos: Vec::new(),
-                        origem,
-                    };
-                    for part in parts {
-                        match part.as_rule() {
-                            Rule::guard => {
-                                function.quando =
-                                    Some(part.into_inner().next().unwrap().as_str().to_owned());
-                            }
-                            Rule::return_type => {
-                                function.retorna = Some(kind(part.into_inner().next().unwrap()));
-                            }
-                            _ => {
-                                let origem = span(&part, source.len());
-                                let comando = command(part.into_inner().next().unwrap());
-                                function.passos.push(Action { comando, origem });
-                            }
-                        }
-                    }
-                    contract.funcoes.push(function);
-                }
-            }
-            _ => {}
+            Rule::function => funcoes.push(parse_function(part, original_len)),
+            _ => unreachable!("membro de contrato garantido pela gramática"),
         }
     }
-    Ok(contract)
+
+    Contract {
+        nome,
+        imports,
+        variaveis,
+        funcoes,
+        origem,
+    }
+}
+
+/// Reconhece sintaxe e constrói a AST de um programa.
+pub fn parse(source: &str) -> Result<Program, String> {
+    let mut parsed = LanguageParser::parse(Rule::program, source)
+        .map_err(|error| format!("Erro de sintaxe:\n{error}"))?;
+    let document = parsed.next().expect("programa reconhecido");
+    let origem = span(&document, source.len());
+    let mut bibliotecas = Vec::new();
+    let mut contratos = Vec::new();
+
+    for item in document.into_inner() {
+        match item.as_rule() {
+            Rule::library => bibliotecas.push(parse_library(item, source.len())),
+            Rule::contract => contratos.push(parse_contract(item, source.len())),
+            Rule::EOI => {}
+            _ => unreachable!("módulo garantido pela gramática"),
+        }
+    }
+
+    Ok(Program {
+        versao_ast: VERSAO_AST,
+        bibliotecas,
+        contratos,
+        origem,
+    })
 }

@@ -1,3 +1,5 @@
+#![cfg(feature = "legacy-middle")]
+
 use contrato_simples::{
     ast::{Type},
     parse,

@@ -10,7 +10,9 @@ etapa 3.
 
 A [fundamentação da etapa 1](docs/etapa-1.md) apresenta o planejamento, o contrato
 da AST e a comparação com o relatório de referência. A
-[documentação da etapa 2](docs/parte2.md) descreve o middle-end.
+[documentação da etapa 2](docs/parte2.md) descreve o middle-end. O
+[handoff de arquitetura do backend](docs/arquitetura-backend-handoff.md)
+registra as lacunas e decisões necessárias para a futura geração de Solidity.
 
 ```yaml
 contrato: Contador
@@ -104,6 +106,7 @@ como âncoras, aliases, tags ou estruturas arbitrárias.
 | `docs/etapa-1.md` | Análise, planejamento e limites da etapa 1 |
 | `docs/parte2.md` | Middle-end: passes, regras e decisões da etapa 2 |
 | `docs/fluxo_teste_parte2.md` | Roteiro de teste manual do middle-end |
+| `docs/arquitetura-backend-handoff.md` | Arquitetura atual, lacunas e decisões para o backend Solidity |
 
 A aceitação sintática indica conformidade com a estrutura da linguagem. Referências
 inexistentes, declarações duplicadas, incompatibilidades de tipos e violações de

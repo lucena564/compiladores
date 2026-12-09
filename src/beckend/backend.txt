@@ -1,0 +1,552 @@
+Definir : versão fixa do pragma e silodity: pragma solidity ^0.8.20;
+
+Mapeamento de Tipos e Endereços:
+
+Converta os tipos da IR para Solidity (ex: inteiro para uint256, booleano para bool). Para o tipo endereco, você pode emitir address nas declarações de estado e usar conversão explícita payable(destino)
+
+Máquina de Estados:
+enum Estado { ... }
+
+oque são contratos? : 
+A)
+Estado como Dados Armazenados (State Variables)
+São as variáveis declaradas no nível raiz do contrato (fora das funções), como o saldo de um cofre ou o valor total de um contador.
+Diferente de variáveis locais dentro de uma função (que somem após a execução),
+as variáveis de estado ficam gravadas permanentemente na blockchain e mantêm seus valores entre uma chamada de função e outra.
+
+B) Estado como Fase do Ciclo de Vida (Máquina de Estados)
+É o padrão arquitetural que o seu compilador exige e injeta no middle-end. Um contrato passa por estágios bem definidos (como Aberto, Bloqueado, Finalizado), modelados em Solidity através de um enum e uma variável de controle (ex: Estado public estadoAtual;).
+
+
+
+backend/mod.rs : Orquestra a emissão sequencial (cabeçalho, erros, estados, variáveis, construtor e funções) e gerencia a indentação do texto gerado.
+
+backend/types.rs : Converte os tipos resolvidos da IR e assinaturas de visibilidade (public, view, payable) para tokens Solidity.
+
+backend/stmts.rs : Traduz as instruções da IR, diferenciando instruções normais das instruções injetadas pelo middle-end (guardas de estado viram if (estadoAtual != Estado.X) revert ...; e verificações de saldo viram if (address(this).balance < valor) revert ...;).
+
+backend/errors.rs : Lê o catálogo de erros da IR e emite as declarações error ...; correspondentes.
+
+
+oque vai ser persistido do contrato na rede?
+O Bytecode de Execução
+O Estado Inicial das Variáveis
+Os Metadados de Conta na Blockchain
+
+verificando : 
+
+cargo run -- examples/contador.contrato
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.06s
+     Running `target/debug/contrato-simples examples/contador.contrato`
+{
+  "versao_ast": 2,
+  "nome": "Contador",
+  "estados": [],
+  "variaveis": [
+    {
+      "nome": "total",
+      "tipo": "numero",
+      "inicial": {
+        "categoria": "numero",
+        "conteudo": "0"
+      },
+      "origem": {
+        "inicio": 79,
+        "fim": 99,
+        "linha": 4,
+        "coluna": 1
+      }
+    }
+  ],
+  "funcoes": [
+    {
+      "nome": "incrementar",
+      "quando": null,
+      "retorna": null,
+      "passos": [
+        {
+          "comando": {
+            "operacao": "somar",
+            "destino": "total",
+            "valor": {
+              "categoria": "numero",
+              "conteudo": "1"
+            }
+          },
+          "origem": {
+            "inicio": 135,
+            "fim": 160,
+            "linha": 8,
+            "coluna": 1
+          }
+        }
+      ],
+      "origem": {
+        "inicio": 108,
+        "fim": 160,
+        "linha": 6,
+        "coluna": 1
+      }
+    },
+    {
+      "nome": "consultar",
+      "quando": null,
+      "retorna": "numero",
+      "passos": [
+        {
+          "comando": {
+            "operacao": "retornar",
+            "valor": {
+              "categoria": "referencia",
+              "conteudo": "total"
+            }
+          },
+          "origem": {
+            "inicio": 205,
+            "fim": 228,
+            "linha": 12,
+            "coluna": 1
+          }
+        }
+      ],
+      "origem": {
+        "inicio": 160,
+        "fim": 228,
+        "linha": 9,
+        "coluna": 1
+      }
+    }
+  ],
+  "origem": {
+    "inicio": 0,
+    "fim": 228,
+    "linha": 1,
+    "coluna": 1
+  }
+}
+
+
+
+)))))))))))))))))))))))))))))))))))))))))))))
+
+
+cargo run -- --ir examples/cofre.contrato
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running `target/debug/contrato-simples --ir examples/cofre.contrato`
+{
+  "versao_ir": 1,
+  "nome": "Cofre",
+  "estados": [
+    {
+      "nome": "Aberto",
+      "origem": {
+        "inicio": 110,
+        "fim": 121,
+        "linha": 4,
+        "coluna": 1
+      }
+    },
+    {
+      "nome": "Encerrado",
+      "origem": {
+        "inicio": 121,
+        "fim": 135,
+        "linha": 5,
+        "coluna": 1
+      }
+    }
+  ],
+  "variaveis": [
+    {
+      "nome": "saldo",
+      "tipo": "numero",
+      "inicial": {
+        "valor": {
+          "categoria": "numero",
+          "conteudo": "1000"
+        },
+        "tipo": "numero"
+      },
+      "origem": {
+        "inicio": 146,
+        "fim": 169,
+        "linha": 7,
+        "coluna": 1
+      }
+    },
+    {
+      "nome": "saques",
+      "tipo": "numero",
+      "inicial": {
+        "valor": {
+          "categoria": "numero",
+          "conteudo": "0"
+        },
+        "tipo": "numero"
+      },
+      "origem": {
+        "inicio": 169,
+        "fim": 190,
+        "linha": 8,
+        "coluna": 1
+      }
+    },
+    {
+      "nome": "dono",
+      "tipo": "endereco",
+      "inicial": {
+        "valor": {
+          "categoria": "texto",
+          "conteudo": "0x1111111111111111111111111111111111111111"
+        },
+        "tipo": "endereco"
+      },
+      "origem": {
+        "inicio": 190,
+        "fim": 254,
+        "linha": 9,
+        "coluna": 1
+      }
+    }
+  ],
+  "funcoes": [
+    {
+      "nome": "sacar",
+      "quando": "Aberto",
+      "retorna": null,
+      "mutabilidade": "escrita",
+      "protegida_contra_reentrancia": true,
+      "instrucoes": [
+        {
+          "operacao": {
+            "tipo": "exigir_estado",
+            "estado": "Aberto"
+          },
+          "categoria": "verificacao",
+          "injetada": true,
+          "erro": {
+            "tipo": "EstadoInvalido",
+            "codigo": 1
+          },
+          "origem": {
+            "inicio": 263,
+            "fim": 425,
+            "linha": 11,
+            "coluna": 1
+          }
+        },
+        {
+          "operacao": {
+            "tipo": "exigir",
+            "condicao": {
+              "forma": "comparacao",
+              "esquerda": {
+                "valor": {
+                  "categoria": "referencia",
+                  "conteudo": "saldo"
+                },
+                "tipo": "numero"
+              },
+              "operador": "maior",
+              "direita": {
+                "valor": {
+                  "categoria": "numero",
+                  "conteudo": "0"
+                },
+                "tipo": "numero"
+              }
+            }
+          },
+          "categoria": "verificacao",
+          "injetada": false,
+          "erro": {
+            "tipo": "CondicaoNaoAtendida",
+            "codigo": 2
+          },
+          "origem": {
+            "inicio": 303,
+            "fim": 336,
+            "linha": 14,
+            "coluna": 1
+          }
+        },
+        {
+          "operacao": {
+            "tipo": "exigir",
+            "condicao": {
+              "forma": "comparacao",
+              "esquerda": {
+                "valor": {
+                  "categoria": "referencia",
+                  "conteudo": "saldo"
+                },
+                "tipo": "numero"
+              },
+              "operador": "maior_ou_igual",
+              "direita": {
+                "valor": {
+                  "categoria": "numero",
+                  "conteudo": "100"
+                },
+                "tipo": "numero"
+              }
+            }
+          },
+          "categoria": "verificacao",
+          "injetada": true,
+          "erro": {
+            "tipo": "SaldoInsuficiente",
+            "codigo": 3
+          },
+          "origem": {
+            "inicio": 362,
+            "fim": 392,
+            "linha": 16,
+            "coluna": 1
+          }
+        },
+        {
+          "operacao": {
+            "tipo": "somar",
+            "destino": "saques",
+            "valor": {
+              "valor": {
+                "categoria": "numero",
+                "conteudo": "1"
+              },
+              "tipo": "numero"
+            }
+          },
+          "categoria": "efeito",
+          "injetada": false,
+          "erro": null,
+          "origem": {
+            "inicio": 336,
+            "fim": 362,
+            "linha": 15,
+            "coluna": 1
+          }
+        },
+        {
+          "operacao": {
+            "tipo": "subtrair",
+            "destino": "saldo",
+            "valor": {
+              "valor": {
+                "categoria": "numero",
+                "conteudo": "100"
+              },
+              "tipo": "numero"
+            }
+          },
+          "categoria": "efeito",
+          "injetada": false,
+          "erro": null,
+          "origem": {
+            "inicio": 362,
+            "fim": 392,
+            "linha": 16,
+            "coluna": 1
+          }
+        },
+        {
+          "operacao": {
+            "tipo": "transferir",
+            "valor": {
+              "valor": {
+                "categoria": "numero",
+                "conteudo": "100"
+              },
+              "tipo": "numero"
+            },
+            "destino": {
+              "valor": {
+                "categoria": "referencia",
+                "conteudo": "dono"
+              },
+              "tipo": "endereco"
+            }
+          },
+          "categoria": "interacao",
+          "injetada": false,
+          "erro": {
+            "tipo": "TransferenciaFalhou",
+            "codigo": 4
+          },
+          "origem": {
+            "inicio": 392,
+            "fim": 425,
+            "linha": 17,
+            "coluna": 1
+          }
+        }
+      ],
+      "origem": {
+        "inicio": 263,
+        "fim": 425,
+        "linha": 11,
+        "coluna": 1
+      }
+    },
+    {
+      "nome": "encerrar",
+      "quando": "Aberto",
+      "retorna": null,
+      "mutabilidade": "escrita",
+      "protegida_contra_reentrancia": false,
+      "instrucoes": [
+        {
+          "operacao": {
+            "tipo": "exigir_estado",
+            "estado": "Aberto"
+          },
+          "categoria": "verificacao",
+          "injetada": true,
+          "erro": {
+            "tipo": "EstadoInvalido",
+            "codigo": 5
+          },
+          "origem": {
+            "inicio": 425,
+            "fim": 497,
+            "linha": 18,
+            "coluna": 1
+          }
+        },
+        {
+          "operacao": {
+            "tipo": "mudar_estado",
+            "estado": "Encerrado"
+          },
+          "categoria": "efeito",
+          "injetada": false,
+          "erro": null,
+          "origem": {
+            "inicio": 468,
+            "fim": 497,
+            "linha": 21,
+            "coluna": 1
+          }
+        }
+      ],
+      "origem": {
+        "inicio": 425,
+        "fim": 497,
+        "linha": 18,
+        "coluna": 1
+      }
+    },
+    {
+      "nome": "consultar_saldo",
+      "quando": null,
+      "retorna": "numero",
+      "mutabilidade": "leitura",
+      "protegida_contra_reentrancia": false,
+      "instrucoes": [
+        {
+          "operacao": {
+            "tipo": "retornar",
+            "valor": {
+              "valor": {
+                "categoria": "referencia",
+                "conteudo": "saldo"
+              },
+              "tipo": "numero"
+            }
+          },
+          "categoria": "retorno",
+          "injetada": false,
+          "erro": null,
+          "origem": {
+            "inicio": 548,
+            "fim": 571,
+            "linha": 25,
+            "coluna": 1
+          }
+        }
+      ],
+      "origem": {
+        "inicio": 497,
+        "fim": 571,
+        "linha": 22,
+        "coluna": 1
+      }
+    }
+  ],
+  "erros": [
+    {
+      "tipo": "EstadoInvalido",
+      "parametros": [
+        {
+          "nome": "esperado",
+          "tipo": "estado"
+        },
+        {
+          "nome": "atual",
+          "tipo": "estado"
+        }
+      ],
+      "descricao": "função chamada fora do estado exigido por 'quando'"
+    },
+    {
+      "tipo": "CondicaoNaoAtendida",
+      "parametros": [
+        {
+          "nome": "codigo",
+          "tipo": "numero"
+        }
+      ],
+      "descricao": "condição de 'exigir' falsa; o código identifica o passo"
+    },
+    {
+      "tipo": "SaldoInsuficiente",
+      "parametros": [
+        {
+          "nome": "disponivel",
+          "tipo": "numero"
+        },
+        {
+          "nome": "necessario",
+          "tipo": "numero"
+        }
+      ],
+      "descricao": "subtração resultaria em valor negativo"
+    },
+    {
+      "tipo": "TransferenciaFalhou",
+      "parametros": [
+        {
+          "nome": "destino",
+          "tipo": "endereco"
+        },
+        {
+          "nome": "valor",
+          "tipo": "numero"
+        }
+      ],
+      "descricao": "a chamada de transferência retornou falha"
+    },
+    {
+      "tipo": "ChamadaReentrante",
+      "parametros": [],
+      "descricao": "função protegida chamada durante sua própriaexecução"
+    }
+  ],
+  "trava_reentrancia": true,
+  "passes_aplicados": [
+    "tipagem",
+    "maquina_de_estados",
+    "checks_effects_interactions",
+    "reentrancia",
+    "tratamento_de_erros"
+  ],
+  "origem": {
+    "inicio": 0,
+    "fim": 571,
+    "linha": 1,
+    "coluna": 1
+  }
+}
+matheus-menezes@matheus-menezes-HP-EliteBook-640-14-inch-G9-Notebook-PC:~/Documents/compiladores/compiladores$ 
+
+

@@ -1,7 +1,7 @@
 # Guia completo para executar e apresentar o Contrato Simples
 
 Este guia descreve a implementação corrigida da branch
-`codex/revisao-v3-e-guia`, criada a partir de `v3_Reformulada` (`ee93367`),
+`revisao-v3-e-guia`, criada a partir de `v3_Reformulada` (`ee93367`),
 incluindo as regras de entrega recuperadas da `main` (`93f24c8`). O README não
 foi reescrito: este é o material atualizado de estudo e apresentação.
 
@@ -37,7 +37,7 @@ em [atendimento-pedidos.md](atendimento-pedidos.md).
 Em uma pasta na qual ainda não exista `compiladores-estudo`:
 
 ```sh
-git clone --branch codex/revisao-v3-e-guia --single-branch https://github.com/lucena564/compiladores.git compiladores-estudo
+git clone --branch revisao-v3-e-guia --single-branch https://github.com/lucena564/compiladores.git compiladores-estudo
 cd compiladores-estudo
 ```
 

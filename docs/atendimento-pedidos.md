@@ -4,7 +4,7 @@
 
 A branch de partida desta correção é `v3_Reformulada`, em
 [`ee93367`](https://github.com/lucena564/compiladores/commit/ee933676675694b807d3090c08d5f82e9d3e4df7),
-do Matheus; a nova branch é `codex/revisao-v3-e-guia`.
+do Matheus; a nova branch é `revisao-v3-e-guia`.
 
 | Autor e origem | Contribuição observada |
 |---|---|

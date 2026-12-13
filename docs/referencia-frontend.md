@@ -183,23 +183,23 @@ como serialização JSON, desserialização, clonagem e comparação para os tes
 
 | Tipo ou constante | O que guarda e por que existe |
 |---|---|
-| `VERSAO_AST` | Versão pública do formato; vale `3` e é comparada por `verify_program`. |
-| `Span` | `inicio` e `fim` em bytes UTF-8, com fim exclusivo, e `linha`/`coluna` começando em 1 para diagnósticos. |
-| `Program` | Raiz do arquivo: versão, bibliotecas, contratos e origem. |
-| `Library` | Nome, funções e origem de uma biblioteca. |
-| `Contract` | Nome, imports, estados, regras de transição, variáveis de estado, funções e origem de um contrato. |
-| `State` | Nome e origem de um estado; a ordem de declaração determina o estado inicial. |
-| `RegraDeTransicao` | Estado de destino protegido, estado de origem exigido, nome da variável de autorização e origem da regra. |
-| `Type` | `Numero`, `Texto`, `Logico` ou `Endereco`; tipo declarado pelo autor. |
-| `Variable` | Nome, tipo declarado, expressão inicial e origem de variável de estado. |
-| `Param` | Nome, tipo e origem de um parâmetro. |
-| `Function` | Nome, parâmetros, retorno opcional, estado exigido (`quando`), autorização (`somente`), corpo e origem. |
-| `Stmt` | Um comando com seu `StmtKind` e sua origem. |
-| `StmtKind` | As formas de comando: declaração local, atribuição, `se`, `enquanto`, `exigir`, transferência, mudança de estado, retorno e chamada como comando. |
-| `Expr` | Uma expressão com seu `ExprKind` e sua origem. |
-| `ExprKind` | Literal, identificador, operação unária/binária ou chamada com módulo opcional e argumentos. |
-| `UnaryOp` | Negação numérica (`Neg`) e negação lógica (`Nao`). |
-| `BinaryOp` | Soma, subtração, multiplicação, divisão, igualdades, comparações de ordem e conectivos lógicos. |
+| [VERSAO_AST](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L3) · `src/ast.rs:3` | Versão pública do formato; vale `3` e é comparada por `verify_program`. |
+| [Span](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L7) · `src/ast.rs:7` | `inicio` e `fim` em bytes UTF-8, com fim exclusivo, e `linha`/`coluna` começando em 1 para diagnósticos. |
+| [Program](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L16) · `src/ast.rs:16` | Raiz do arquivo: versão, bibliotecas, contratos e origem. |
+| [Library](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L25) · `src/ast.rs:25` | Nome, funções e origem de uma biblioteca. |
+| [Contract](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L32) · `src/ast.rs:32` | Nome, imports, estados, regras de transição, variáveis de estado, funções e origem de um contrato. |
+| [State](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L45) · `src/ast.rs:45` | Nome e origem de um estado; a ordem de declaração determina o estado inicial. |
+| [RegraDeTransicao](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L51) · `src/ast.rs:51` | Estado de destino protegido, estado de origem exigido, nome da variável de autorização e origem da regra. |
+| [Type](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L60) · `src/ast.rs:60` | `Numero`, `Texto`, `Logico` ou `Endereco`; tipo declarado pelo autor. |
+| [Variable](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L68) · `src/ast.rs:68` | Nome, tipo declarado, expressão inicial e origem de variável de estado. |
+| [Param](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L76) · `src/ast.rs:76` | Nome, tipo e origem de um parâmetro. |
+| [Function](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L83) · `src/ast.rs:83` | Nome, parâmetros, retorno opcional, estado exigido (`quando`), autorização (`somente`), corpo e origem. |
+| [Stmt](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L97) · `src/ast.rs:97` | Um comando com seu `StmtKind` e sua origem. |
+| [StmtKind](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L103) · `src/ast.rs:103` | As formas de comando: declaração local, atribuição, `se`, `enquanto`, `exigir`, transferência, mudança de estado, retorno e chamada como comando. |
+| [Expr](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L141) · `src/ast.rs:141` | Uma expressão com seu `ExprKind` e sua origem. |
+| [ExprKind](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L149) · `src/ast.rs:149` | Literal, identificador, operação unária/binária ou chamada com módulo opcional e argumentos. |
+| [UnaryOp](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L172) · `src/ast.rs:172` | Negação numérica (`Neg`) e negação lógica (`Nao`). |
+| [BinaryOp](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/ast.rs#L179) · `src/ast.rs:179` | Soma, subtração, multiplicação, divisão, igualdades, comparações de ordem e conectivos lógicos. |
 
 `Box<Expr>` permite que uma expressão contenha outras expressões sem tornar o
 tamanho do tipo infinito. `Vec<Stmt>` guarda uma sequência de comandos na ordem
@@ -219,11 +219,11 @@ um `ExprKind::Texto`: é o contexto semântico que diz se ele representa endere�
 
 | Função | Entrada → saída | Chamadas internas, condições e comportamento |
 |---|---|---|
-| `is_keyword` | `Rule` → `bool` | Usa `matches!` para identificar as regras `kw_*`; permite descartar palavras-chave ao percorrer os filhos sem descartar nomes, tipos e expressões. |
-| `span` | Referência a um `Pair` e tamanho original → `Span` | Obtém `as_span`, `start_pos().line_col()`, início e fim; limita offsets ao tamanho original para não produzir intervalos além do texto. |
-| `kind` | Par de tipo → `Type` | Converte exatamente `numero`, `texto`, `logico` e `endereco`; outro valor é `unreachable!`, pois o Pest já restringiu o token. |
-| `binary_op` | Par de operador → `BinaryOp` | Traduz cada símbolo e as palavras `e`/`ou` para seu enum; não verifica os tipos dos operandos. |
-| `expression` | Par de expressão e tamanho original → `Expr` | Chama a si mesma para filhos, `span` e `binary_op`; constrói literais, referências, chamadas e operações respeitando a estrutura já definida pela gramática. |
+| [is_keyword](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/lib.rs#L18) · `src/lib.rs:18` | `Rule` → `bool` | Usa `matches!` para identificar as regras `kw_*`; permite descartar palavras-chave ao percorrer os filhos sem descartar nomes, tipos e expressões. |
+| [span](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/lib.rs#L43) · `src/lib.rs:43` | Referência a um `Pair` e tamanho original → `Span` | Obtém `as_span`, `start_pos().line_col()`, início e fim; limita offsets ao tamanho original para não produzir intervalos além do texto. |
+| [kind](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/lib.rs#L54) · `src/lib.rs:54` | Par de tipo → `Type` | Converte exatamente `numero`, `texto`, `logico` e `endereco`; outro valor é `unreachable!`, pois o Pest já restringiu o token. |
+| [binary_op](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/lib.rs#L64) · `src/lib.rs:64` | Par de operador → `BinaryOp` | Traduz cada símbolo e as palavras `e`/`ou` para seu enum; não verifica os tipos dos operandos. |
+| [expression](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/lib.rs#L82) · `src/lib.rs:82` | Par de expressão e tamanho original → `Expr` | Chama a si mesma para filhos, `span` e `binary_op`; constrói literais, referências, chamadas e operações respeitando a estrutura já definida pela gramática. |
 
 `expression` tem quatro grupos de decisões:
 
@@ -242,13 +242,13 @@ um `ExprKind::Texto`: é o contexto semântico que diz se ele representa endere�
 
 | Função | Entrada → saída | Chamadas internas, condições e comportamento |
 |---|---|---|
-| `parse_param` | Par `param` e tamanho → `Param` | Usa `span`, pega nome e tipo e chama `kind`; não registra o parâmetro na tabela de símbolos. |
-| `parse_block` | Par `block` e tamanho → `Vec<Stmt>` | Converte cada filho com `parse_stmt`, preservando a ordem; bloco vazio produz vetor vazio. |
-| `parse_stmt` | Par de comando e tamanho → `Stmt` | Obtém `span`, escolhe a variante pela regra e usa `expression` para expressões e `parse_block` para blocos internos; remove palavras-chave com `is_keyword`. |
-| `parse_function` | Par `function` e tamanho → `Function` | Lê o nome e despacha filhos: `param_list` chama `parse_param`, `kind` define retorno, `guard` define `quando`, `authorization` define `somente` e `block` chama `parse_block`; campos opcionais começam vazios. |
-| `parse_library` | Par `library` e tamanho → `Library` | Descarta a palavra-chave, lê o nome e converte as funções com `parse_function`. |
-| `parse_contract` | Par `contract` e tamanho → `Contract` | Separa imports, estados, regras de transição, variáveis e funções; monta `State`/`RegraDeTransicao` pelos identificadores reconhecidos; variáveis usam `kind` e `expression`; funções usam `parse_function`. |
-| `parse` | `&str` → `Result<Program, String>` | Chama o parser gerado com `Rule::program`, transforma erro do Pest em `Erro de sintaxe`, separa bibliotecas/contratos e monta `Program` com `VERSAO_AST`; não chama `verify_program`. |
+| [parse_param](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/lib.rs#L189) · `src/lib.rs:189` | Par `param` e tamanho → `Param` | Usa `span`, pega nome e tipo e chama `kind`; não registra o parâmetro na tabela de símbolos. |
+| [parse_block](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/lib.rs#L203) · `src/lib.rs:203` | Par `block` e tamanho → `Vec<Stmt>` | Converte cada filho com `parse_stmt`, preservando a ordem; bloco vazio produz vetor vazio. |
+| [parse_stmt](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/lib.rs#L209) · `src/lib.rs:209` | Par de comando e tamanho → `Stmt` | Obtém `span`, escolhe a variante pela regra e usa `expression` para expressões e `parse_block` para blocos internos; remove palavras-chave com `is_keyword`. |
+| [parse_function](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/lib.rs#L302) · `src/lib.rs:302` | Par `function` e tamanho → `Function` | Lê o nome e despacha filhos: `param_list` chama `parse_param`, `kind` define retorno, `guard` define `quando`, `authorization` define `somente` e `block` chama `parse_block`; campos opcionais começam vazios. |
+| [parse_library](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/lib.rs#L349) · `src/lib.rs:349` | Par `library` e tamanho → `Library` | Descarta a palavra-chave, lê o nome e converte as funções com `parse_function`. |
+| [parse_contract](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/lib.rs#L367) · `src/lib.rs:367` | Par `contract` e tamanho → `Contract` | Separa imports, estados, regras de transição, variáveis e funções; monta `State`/`RegraDeTransicao` pelos identificadores reconhecidos; variáveis usam `kind` e `expression`; funções usam `parse_function`. |
+| [parse](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/lib.rs#L454) · `src/lib.rs:454` | `&str` → `Result<Program, String>` | Chama o parser gerado com `Rule::program`, transforma erro do Pest em `Erro de sintaxe`, separa bibliotecas/contratos e monta `Program` com `VERSAO_AST`; não chama `verify_program`. |
 
 Em `parse_stmt`, `if_stmt` produz condição, bloco `entao` e `senao` opcional;
 `while_stmt` produz condição e corpo; `return_stmt` guarda expressão opcional;
@@ -275,17 +275,17 @@ inseridas como variáveis.
 
 | Método ou função | Entrada → saída | Regras e chamadas |
 |---|---|---|
-| `SymbolTable::default` | Nenhuma → tabela | Cria `scopes` com um mapa vazio; garante a existência permanente da raiz. |
-| `SymbolTable::new` | Nenhuma → tabela | Delega a `Self::default()`. |
-| `SymbolTable::push_scope` | `&mut self` → `()` | Empilha mapa vazio para um novo escopo léxico. |
-| `SymbolTable::pop_scope` | `&mut self` → `bool` | Retorna `false` e preserva a tabela se só existe a raiz; caso contrário remove o último mapa e retorna `true`. |
-| `SymbolTable::insert` | Nome e tipo → `Result<(), SymbolError>` | Insere somente no mapa atual; duplicidade nesse mesmo mapa é erro; permite sombrear nome de mapa externo. |
-| `SymbolTable::lookup` | Nome → `Option<&Symbol>` | Percorre os mapas em ordem inversa e devolve a primeira declaração encontrada; nome interno vence o externo. |
-| `SymbolTable::lookup_type` | Nome → `Option<&Type>` | Chama `lookup` e extrai `symbol.tipo`; `None` significa nome não visível/declarado. |
-| `SymbolTable::contains_in_current_scope` | Nome → `bool` | Consulta apenas o último mapa; é diferente de perguntar se o nome existe em qualquer escopo. |
-| `SymbolTable::is_global` | Nome → `bool` | Localiza a declaração visível mais próxima e retorna `true` somente se ela estiver no mapa raiz; distingue escrita persistente de local com o mesmo nome. |
-| `SymbolTable::scope_depth` | `&self` → `usize` | Devolve a quantidade de mapas ativos, incluindo a raiz; útil para testes e diagnóstico. |
-| `function_key` | Nome de módulo e função → `String` | Forma a chave `Modulo.funcao`, evitando confundir funções homônimas de módulos diferentes. |
+| [SymbolTable::default](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/symbol_table.rs#L30) · `src/symbol_table.rs:30` | Nenhuma → tabela | Cria `scopes` com um mapa vazio; garante a existência permanente da raiz. |
+| [SymbolTable::new](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/symbol_table.rs#L38) · `src/symbol_table.rs:38` | Nenhuma → tabela | Delega a `Self::default()`. |
+| [SymbolTable::push_scope](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/symbol_table.rs#L42) · `src/symbol_table.rs:42` | `&mut self` → `()` | Empilha mapa vazio para um novo escopo léxico. |
+| [SymbolTable::pop_scope](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/symbol_table.rs#L47) · `src/symbol_table.rs:47` | `&mut self` → `bool` | Retorna `false` e preserva a tabela se só existe a raiz; caso contrário remove o último mapa e retorna `true`. |
+| [SymbolTable::insert](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/symbol_table.rs#L56) · `src/symbol_table.rs:56` | Nome e tipo → `Result<(), SymbolError>` | Insere somente no mapa atual; duplicidade nesse mesmo mapa é erro; permite sombrear nome de mapa externo. |
+| [SymbolTable::lookup](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/symbol_table.rs#L71) · `src/symbol_table.rs:71` | Nome → `Option<&Symbol>` | Percorre os mapas em ordem inversa e devolve a primeira declaração encontrada; nome interno vence o externo. |
+| [SymbolTable::lookup_type](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/symbol_table.rs#L75) · `src/symbol_table.rs:75` | Nome → `Option<&Type>` | Chama `lookup` e extrai `symbol.tipo`; `None` significa nome não visível/declarado. |
+| [SymbolTable::contains_in_current_scope](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/symbol_table.rs#L79) · `src/symbol_table.rs:79` | Nome → `bool` | Consulta apenas o último mapa; é diferente de perguntar se o nome existe em qualquer escopo. |
+| [SymbolTable::is_global](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/symbol_table.rs#L90) · `src/symbol_table.rs:90` | Nome → `bool` | Localiza a declaração visível mais próxima e retorna `true` somente se ela estiver no mapa raiz; distingue escrita persistente de local com o mesmo nome. |
+| [SymbolTable::scope_depth](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/symbol_table.rs#L85) · `src/symbol_table.rs:85` | `&self` → `usize` | Devolve a quantidade de mapas ativos, incluindo a raiz; útil para testes e diagnóstico. |
+| [function_key](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/symbol_table.rs#L100) · `src/symbol_table.rs:100` | Nome de módulo e função → `String` | Forma a chave `Modulo.funcao`, evitando confundir funções homônimas de módulos diferentes. |
 
 Exemplo: a raiz registra `saldo: numero`; um bloco interno pode registrar
 `saldo: logico`; `lookup_type("saldo")` retorna lógico enquanto esse bloco
@@ -305,14 +305,14 @@ causa da própria declaração antes de seu inicializador ser analisado.
 
 | Função ou método | Entrada → saída | Chamadas e decisões |
 |---|---|---|
-| `SemanticError::new` | `&Span` e mensagem → erro | Clona a origem e converte a mensagem para `String`; conserva a posição que a CLI mostrará. |
-| `SemanticError::fmt` | Erro e formatador → `fmt::Result` | Implementa `Display`, imprimindo `linha:coluna: mensagem`. |
-| `verify_program` | `&Program` → `Result<(), Vec<SemanticError>>` | Compara versão, chama `register_module`, `collect_function_signatures`, `verify_library` e `verify_contract`; devolve todos os erros acumulados, ou `Ok(())`. |
-| `register_module` | Nome, origem e conjuntos de trabalho → `()` | Rejeita nome vazio e nome de módulo repetido; bibliotecas e contratos compartilham esse espaço de nomes. |
-| `collect_function_signatures` | Bibliotecas, contratos e lista de erros → `FunctionSignatures` | Percorre funções de todos os módulos antes dos corpos; rejeita nomes vazios/duplicados no mesmo módulo e registra chave, parâmetros e retorno. |
-| `verify_library` | Biblioteca, assinaturas e erros → `()` | Cria contexto de biblioteca sem variáveis de estado e sem imports; chama `verify_function` para cada função. |
-| `verify_contract` | Contrato, nomes das bibliotecas, assinaturas e erros → `()` | Verifica imports, declarações e inicializadores em ordem, estados e regras globais; rejeita duplicidade, colisões, chamadas em inicializadores, chamador não endereço e destino protegido inicial; chama `verify_function`. |
-| `verify_function` | Função, símbolos do módulo, contexto e erros → `()` | Verifica `quando`/`somente`, rejeita essas guardas em bibliotecas, clona símbolos, abre escopo e insere parâmetros; chama `check_block` sem novo escopo no corpo e exige `block_returns` em função com retorno declarado. |
+| [SemanticError::new](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L24) · `src/verify.rs:24` | `&Span` e mensagem → erro | Clona a origem e converte a mensagem para `String`; conserva a posição que a CLI mostrará. |
+| [SemanticError::fmt](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L33) · `src/verify.rs:33` | Erro e formatador → `fmt::Result` | Implementa `Display`, imprimindo `linha:coluna: mensagem`. |
+| [verify_program](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L58) · `src/verify.rs:58` | `&Program` → `Result<(), Vec<SemanticError>>` | Compara versão, chama `register_module`, `collect_function_signatures`, `verify_library` e `verify_contract`; devolve todos os erros acumulados, ou `Ok(())`. |
+| [register_module](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L111) · `src/verify.rs:111` | Nome, origem e conjuntos de trabalho → `()` | Rejeita nome vazio e nome de módulo repetido; bibliotecas e contratos compartilham esse espaço de nomes. |
+| [collect_function_signatures](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L128) · `src/verify.rs:128` | Bibliotecas, contratos e lista de erros → `FunctionSignatures` | Percorre funções de todos os módulos antes dos corpos; rejeita nomes vazios/duplicados no mesmo módulo e registra chave, parâmetros e retorno. |
+| [verify_library](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L177) · `src/verify.rs:177` | Biblioteca, assinaturas e erros → `()` | Cria contexto de biblioteca sem variáveis de estado e sem imports; chama `verify_function` para cada função. |
+| [verify_contract](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L199) · `src/verify.rs:199` | Contrato, nomes das bibliotecas, assinaturas e erros → `()` | Verifica imports, declarações e inicializadores em ordem, estados e regras globais; rejeita duplicidade, colisões, chamadas em inicializadores, chamador não endereço e destino protegido inicial; chama `verify_function`. |
+| [verify_function](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L317) · `src/verify.rs:317` | Função, símbolos do módulo, contexto e erros → `()` | Verifica `quando`/`somente`, rejeita essas guardas em bibliotecas, clona símbolos, abre escopo e insere parâmetros; chama `check_block` sem novo escopo no corpo e exige `block_returns` em função com retorno declarado. |
 
 `ModuleContext` transporta o nome e a espécie do módulo, bibliotecas conhecidas,
 imports permitidos assinaturas coletadas, estados e políticas de transição. `ModuleKind` distingue biblioteca
@@ -369,11 +369,11 @@ apresentar outros erros úteis. Em função com retorno declarado,
 
 | Função | Entrada → saída | Chamadas e decisões |
 |---|---|---|
-| `check_block` | Comandos, símbolos mutáveis, função, contexto, opção de escopo e erros → `()` | Abre escopo se solicitado, verifica cada comando com `check_stmt`, marca término usando `statement_returns`, acusa comandos posteriores inalcançáveis e fecha o escopo; continua tipando mesmo após erro. |
-| `contains_call` | `&Expr` → `bool` | Percorre unárias/binárias recursivamente e detecta qualquer chamada; usado para proibir chamadas em inicializadores de estado. |
-| `statement_returns` | `&Stmt` → `bool` | Retorno explícito termina o fluxo; um `Se` termina somente se possui `senao` e os dois blocos terminam segundo `block_returns`; laço não garante retorno. |
-| `block_returns` | `&[Stmt]` → `bool` | Retorna se alguma instrução encerra todos os caminhos que chegam a ela; chama `statement_returns`. |
-| `check_stmt` | Comando, símbolos, função, contexto e erros → `Result<(), SemanticError>` | Seleciona a regra pelo `StmtKind`; usa `check_expr_as`, a tabela e `check_block`; erros simples são devolvidos e erros de blocos internos podem ser acumulados diretamente. |
+| [check_block](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L402) · `src/verify.rs:402` | Comandos, símbolos mutáveis, função, contexto, opção de escopo e erros → `()` | Abre escopo se solicitado, verifica cada comando com `check_stmt`, marca término usando `statement_returns`, acusa comandos posteriores inalcançáveis e fecha o escopo; continua tipando mesmo após erro. |
+| [contains_call](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L375) · `src/verify.rs:375` | `&Expr` → `bool` | Percorre unárias/binárias recursivamente e detecta qualquer chamada; usado para proibir chamadas em inicializadores de estado. |
+| [statement_returns](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L386) · `src/verify.rs:386` | `&Stmt` → `bool` | Retorno explícito termina o fluxo; um `Se` termina somente se possui `senao` e os dois blocos terminam segundo `block_returns`; laço não garante retorno. |
+| [block_returns](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L398) · `src/verify.rs:398` | `&[Stmt]` → `bool` | Retorna se alguma instrução encerra todos os caminhos que chegam a ela; chama `statement_returns`. |
+| [check_stmt](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L431) · `src/verify.rs:431` | Comando, símbolos, função, contexto e erros → `Result<(), SemanticError>` | Seleciona a regra pelo `StmtKind`; usa `check_expr_as`, a tabela e `check_block`; erros simples são devolvidos e erros de blocos internos podem ser acumulados diretamente. |
 
 | Comando em `check_stmt` | O que é verificado |
 |---|---|
@@ -397,9 +397,9 @@ daquela expressão.
 
 | Função | Entrada → saída | Chamadas e decisões |
 |---|---|---|
-| `check_expr_as` | Expressão, tipo esperado, símbolos e contexto → `Result<Type, SemanticError>` | Se espera endereço e recebe texto literal, valida seu formato e devolve `Endereco`; nos outros casos usa `check_expr` e exige igualdade com o tipo esperado, produzindo `type_mismatch` se necessário. |
-| `check_expr` | Expressão, símbolos e contexto → `Result<Type, SemanticError>` | Infere/verifica recursivamente o tipo do nó; usa `fits_uint256`, `lookup_type`, `check_expr_as`, `require_type_pair` e `check_call`. |
-| `check_call` | Nó de chamada, símbolos e contexto → `Result<Option<Type>, SemanticError>` | Resolve módulo/função, consulta assinatura, compara quantidade de argumentos e chama `check_expr_as` para cada argumento; devolve retorno da assinatura ou `None`. |
+| [check_expr_as](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L559) · `src/verify.rs:559` | Expressão, tipo esperado, símbolos e contexto → `Result<Type, SemanticError>` | Se espera endereço e recebe texto literal, valida seu formato e devolve `Endereco`; nos outros casos usa `check_expr` e exige igualdade com o tipo esperado, produzindo `type_mismatch` se necessário. |
+| [check_expr](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L582) · `src/verify.rs:582` | Expressão, símbolos e contexto → `Result<Type, SemanticError>` | Infere/verifica recursivamente o tipo do nó; usa `fits_uint256`, `lookup_type`, `check_expr_as`, `require_type_pair` e `check_call`. |
+| [check_call](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L682) · `src/verify.rs:682` | Nó de chamada, símbolos e contexto → `Result<Option<Type>, SemanticError>` | Resolve módulo/função, consulta assinatura, compara quantidade de argumentos e chama `check_expr_as` para cada argumento; devolve retorno da assinatura ou `None`. |
 
 As regras de `check_expr` são:
 
@@ -433,11 +433,11 @@ locais: continua sendo necessário `Biblioteca.funcao(...)`.
 
 | Função | Entrada → saída | Regra |
 |---|---|---|
-| `require_type_pair` | Origem, tipo esperado e dois tipos reais → `Result<(), SemanticError>` | Rejeita se qualquer lado divergir do tipo exigido pelo operador; usa `type_name` na mensagem. |
-| `type_mismatch` | Origem, tipo esperado e real → `SemanticError` | Monta a mensagem `tipo incompatível: esperado ..., recebido ...`. |
-| `type_name` | `&Type` → `&'static str` | Converte o enum para `numero`, `texto`, `logico` ou `endereco` em português. |
-| `fits_uint256` | Literal decimal textual → `bool` | Rejeita texto vazio, não decimal ou com zeros à esquerda; normaliza a representação de zero para comparar magnitude, normaliza zero e compara comprimento com o máximo; se comprimentos forem iguais usa comparação lexicográfica, sem converter para inteiro Rust. |
-| `is_address_literal` | `&str` → `bool` | Exige tamanho 42, prefixo `0x` e 40 caracteres ASCII hexadecimais; aceita letras `a`–`f` maiúsculas/minúsculas. |
+| [require_type_pair](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L737) · `src/verify.rs:737` | Origem, tipo esperado e dois tipos reais → `Result<(), SemanticError>` | Rejeita se qualquer lado divergir do tipo exigido pelo operador; usa `type_name` na mensagem. |
+| [type_mismatch](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L757) · `src/verify.rs:757` | Origem, tipo esperado e real → `SemanticError` | Monta a mensagem `tipo incompatível: esperado ..., recebido ...`. |
+| [type_name](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L768) · `src/verify.rs:768` | `&Type` → `&'static str` | Converte o enum para `numero`, `texto`, `logico` ou `endereco` em português. |
+| [fits_uint256](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L777) · `src/verify.rs:777` | Literal decimal textual → `bool` | Rejeita texto vazio, não decimal ou com zeros à esquerda; normaliza a representação de zero para comparar magnitude, normaliza zero e compara comprimento com o máximo; se comprimentos forem iguais usa comparação lexicográfica, sem converter para inteiro Rust. |
+| [is_address_literal](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/src/verify.rs#L794) · `src/verify.rs:794` | `&str` → `bool` | Exige tamanho 42, prefixo `0x` e 40 caracteres ASCII hexadecimais; aceita letras `a`–`f` maiúsculas/minúsculas. |
 
 O limite máximo é
 `115792089237316195423570985008687907853269984665640564039457584007913129639935`
@@ -489,16 +489,16 @@ cargo test --locked --test semantic
 
 | Teste | O que demonstra |
 |---|---|
-| `parses_program_with_library_contract_and_nested_control_flow` | AST com biblioteca, contrato, import, parâmetros, `se`/`senao`, `enquanto` e retorno. |
-| `expressions_preserve_precedence_and_qualified_calls` | Nós de comparação/multiplicação e chamada qualificada conservam sua estrutura. |
-| `parses_local_variables_unary_logic_transfer_calls_and_empty_return` | Locais, precedência aritmética, unários/lógicos, transferência, chamada como comando e retorno vazio. |
-| `counter_preserves_tree_order_and_source_spans` | Ordem de funções/comandos e correspondência entre span e trecho do contador. |
-| `accepts_types_literals_comments_and_line_endings` | Tipos/literais, Unicode/escapes, comentários, CRLF e ausência de quebra final. |
-| `rejects_malformed_documents_with_location` | Várias entradas sintaticamente inválidas produzem mensagem do Pest com localização. |
-| `parser_builds_syntax_tree_without_semantic_validation` | `parse` constrói AST de referência inexistente sem tentar fazer a verificação de nomes. |
-| `accepts_empty_program_and_large_integer_literal` | A gramática aceita programa vazio e literal grande; regras semânticas vêm depois. |
-| `cli_reports_invalid_file_without_json_output` | Executa o binário com arquivo inexistente; espera falha, stdout vazio e diagnóstico em stderr. |
-| `ast_can_be_deserialized_from_json` | Serializar e desserializar `Program` conserva a AST. |
+| [parses_program_with_library_contract_and_nested_control_flow](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/frontend.rs#L40) · `tests/frontend.rs:40` | AST com biblioteca, contrato, import, parâmetros, `se`/`senao`, `enquanto` e retorno. |
+| [expressions_preserve_precedence_and_qualified_calls](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/frontend.rs#L73) · `tests/frontend.rs:73` | Nós de comparação/multiplicação e chamada qualificada conservam sua estrutura. |
+| [parses_local_variables_unary_logic_transfer_calls_and_empty_return](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/frontend.rs#L123) · `tests/frontend.rs:123` | Locais, precedência aritmética, unários/lógicos, transferência, chamada como comando e retorno vazio. |
+| [counter_preserves_tree_order_and_source_spans](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/frontend.rs#L182) · `tests/frontend.rs:182` | Ordem de funções/comandos e correspondência entre span e trecho do contador. |
+| [accepts_types_literals_comments_and_line_endings](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/frontend.rs#L206) · `tests/frontend.rs:206` | Tipos/literais, Unicode/escapes, comentários, CRLF e ausência de quebra final. |
+| [rejects_malformed_documents_with_location](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/frontend.rs#L234) · `tests/frontend.rs:234` | Várias entradas sintaticamente inválidas produzem mensagem do Pest com localização. |
+| [parser_builds_syntax_tree_without_semantic_validation](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/frontend.rs#L255) · `tests/frontend.rs:255` | `parse` constrói AST de referência inexistente sem tentar fazer a verificação de nomes. |
+| [accepts_empty_program_and_large_integer_literal](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/frontend.rs#L267) · `tests/frontend.rs:267` | A gramática aceita programa vazio e literal grande; regras semânticas vêm depois. |
+| [cli_reports_invalid_file_without_json_output](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/frontend.rs#L283) · `tests/frontend.rs:283` | Executa o binário com arquivo inexistente; espera falha, stdout vazio e diagnóstico em stderr. |
+| [ast_can_be_deserialized_from_json](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/frontend.rs#L294) · `tests/frontend.rs:294` | Serializar e desserializar `Program` conserva a AST. |
 
 ### Funções de `tests/semantic.rs`
 
@@ -508,24 +508,24 @@ semânticas, sem confundir falha de sintaxe com falha de tipos.
 
 | Teste | O que demonstra |
 |---|---|
-| `accepts_imported_library_calls_recursion_and_nested_scopes` | Aceita chamadas importadas, recursão, variáveis locais, laço e literal de endereço em comparação. |
-| `cli_does_not_emit_ast_json_for_semantically_invalid_program` | Cria arquivo temporário com `exigir 1`, executa a CLI, remove o arquivo e exige falha sem AST em stdout. |
-| `validates_imports_modules_and_duplicate_declarations` | Acumula erros de módulos/imports/variáveis/funções duplicados e biblioteca inexistente. |
-| `only_imported_library_modules_can_be_called_qualifiably` | Um contrato não pode ser importado e chamado como se fosse biblioteca. |
-| `rejects_duplicate_parameters_and_locals_in_the_same_scope` | Rejeita parâmetros repetidos e variáveis locais repetidas no mesmo bloco. |
-| `checks_names_types_operators_conditions_and_assignments` | Detecta nome inexistente, inicializador incompatível, condição não lógica e soma com lógico. |
-| `checks_function_call_resolution_arity_and_argument_types` | Verifica resolução da função, quantidade de argumentos e tipos dos argumentos. |
-| `checks_return_shapes_transfer_types_and_void_call_usage` | Verifica forma/tipo de retornos e valor numérico de transferência. |
-| `nested_lexical_scopes_allow_shadowing_but_hide_inner_symbols_after_block` | Permite sombrear em bloco interno e preserva a visibilidade externa. |
-| `rejects_numbers_outside_uint256_and_invalid_address_literals` | Rejeita literal numérico acima do máximo e texto inválido em contexto de endereço. |
-| `symbol_table_pushes_pops_and_resolves_lexical_shadowing` | Exercita diretamente a pilha, o sombreamento e a preservação da raiz. |
-| `requires_return_on_every_path_and_rejects_dead_statements` | Rejeita ausência de retorno, retorno só em um ramo e comandos após retorno total; aceita retorno num ramo seguido de retorno para o caminho restante. |
-| `initializers_only_read_previously_initialized_state_and_do_not_call_functions` | Aceita referência a variável anterior; rejeita autorreferência, referência futura e chamada de função no inicializador. |
-| `uint256_rejects_negation_and_forged_non_decimal_literals` | Rejeita `-1` pela semântica e AST construída programaticamente com literal vazio, negativo, não decimal, hexadecimal ou com zeros à esquerda. |
-| `parameters_share_function_scope_but_nested_blocks_can_shadow_them` | Corpo principal não pode redeclarar parâmetro; bloco interno pode sombrear sem alterar o tipo visível após seu fechamento. |
-| `libraries_cannot_use_contract_guards_or_transfer_ether` | Biblioteca não pode declarar `quando`, `somente` nem transferência, mesmo com argumento corretamente tipado. |
-| `delivery_policy_survives_migration_to_v3_including_nested_branches` | Aceita o exemplo da entrega e rejeita mudança para `Aceito` sem origem/autorização exigidas, alteração do chamador global, chamador de tipo errado, origem inexistente e destino protegido como inicial. |
-| `state_and_authorization_references_must_exist_and_have_the_right_type` | Rejeita guarda/transição para estado ausente, autorização numérica e estados duplicados. |
+| [accepts_imported_library_calls_recursion_and_nested_scopes](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L13) · `tests/semantic.rs:13` | Aceita chamadas importadas, recursão, variáveis locais, laço e literal de endereço em comparação. |
+| [cli_does_not_emit_ast_json_for_semantically_invalid_program](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L53) · `tests/semantic.rs:53` | Cria arquivo temporário com `exigir 1`, executa a CLI, remove o arquivo e exige falha sem AST em stdout. |
+| [validates_imports_modules_and_duplicate_declarations](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L71) · `tests/semantic.rs:71` | Acumula erros de módulos/imports/variáveis/funções duplicados e biblioteca inexistente. |
+| [only_imported_library_modules_can_be_called_qualifiably](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L110) · `tests/semantic.rs:110` | Um contrato não pode ser importado e chamado como se fosse biblioteca. |
+| [rejects_duplicate_parameters_and_locals_in_the_same_scope](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L135) · `tests/semantic.rs:135` | Rejeita parâmetros repetidos e variáveis locais repetidas no mesmo bloco. |
+| [checks_names_types_operators_conditions_and_assignments](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L152) · `tests/semantic.rs:152` | Detecta nome inexistente, inicializador incompatível, condição não lógica e soma com lógico. |
+| [checks_function_call_resolution_arity_and_argument_types](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L185) · `tests/semantic.rs:185` | Verifica resolução da função, quantidade de argumentos e tipos dos argumentos. |
+| [checks_return_shapes_transfer_types_and_void_call_usage](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L222) · `tests/semantic.rs:222` | Verifica forma/tipo de retornos e valor numérico de transferência. |
+| [nested_lexical_scopes_allow_shadowing_but_hide_inner_symbols_after_block](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L258) · `tests/semantic.rs:258` | Permite sombrear em bloco interno e preserva a visibilidade externa. |
+| [rejects_numbers_outside_uint256_and_invalid_address_literals](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L279) · `tests/semantic.rs:279` | Rejeita literal numérico acima do máximo e texto inválido em contexto de endereço. |
+| [symbol_table_pushes_pops_and_resolves_lexical_shadowing](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L296) · `tests/semantic.rs:296` | Exercita diretamente a pilha, o sombreamento e a preservação da raiz. |
+| [requires_return_on_every_path_and_rejects_dead_statements](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L310) · `tests/semantic.rs:310` | Rejeita ausência de retorno, retorno só em um ramo e comandos após retorno total; aceita retorno num ramo seguido de retorno para o caminho restante. |
+| [initializers_only_read_previously_initialized_state_and_do_not_call_functions](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L326) · `tests/semantic.rs:326` | Aceita referência a variável anterior; rejeita autorreferência, referência futura e chamada de função no inicializador. |
+| [uint256_rejects_negation_and_forged_non_decimal_literals](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L338) · `tests/semantic.rs:338` | Rejeita `-1` pela semântica e AST construída programaticamente com literal vazio, negativo, não decimal, hexadecimal ou com zeros à esquerda. |
+| [parameters_share_function_scope_but_nested_blocks_can_shadow_them](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L349) · `tests/semantic.rs:349` | Corpo principal não pode redeclarar parâmetro; bloco interno pode sombrear sem alterar o tipo visível após seu fechamento. |
+| [libraries_cannot_use_contract_guards_or_transfer_ether](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L357) · `tests/semantic.rs:357` | Biblioteca não pode declarar `quando`, `somente` nem transferência, mesmo com argumento corretamente tipado. |
+| [delivery_policy_survives_migration_to_v3_including_nested_branches](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L368) · `tests/semantic.rs:368` | Aceita o exemplo da entrega e rejeita mudança para `Aceito` sem origem/autorização exigidas, alteração do chamador global, chamador de tipo errado, origem inexistente e destino protegido como inicial. |
+| [state_and_authorization_references_must_exist_and_have_the_right_type](https://github.com/lucena564/compiladores/blob/594408a58bf6bcfbffc0f3de7336ec0756a7d81c/tests/semantic.rs#L413) · `tests/semantic.rs:413` | Rejeita guarda/transição para estado ausente, autorização numérica e estados duplicados. |
 
 Os testes são exemplos verificáveis, não uma prova de correção para todos os
 programas. O nome de um teste não substitui suas asserções; ao apresentá-lo,

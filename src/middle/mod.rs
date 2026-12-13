@@ -1,6 +1,6 @@
 //! Middle-end (etapa 2): análise estática da IR em passes isolados.
 //!
-//! Pipeline: tipagem (`verify_ir` sobre a AST) → rebaixamento para `ContratoIR`
+//! Pipeline: tipagem (`verify_program` sobre a AST) → rebaixamento para `ProgramIR`
 //! → máquina de estados → Checks-Effects-Interactions → reentrância →
 //! tratamento de erros. A IR é validada após cada etapa.
 
@@ -13,8 +13,8 @@ use std::fmt;
 
 use serde::Serialize;
 
-use crate::{ast::Contract, ast::Span, verify::verify_ir};
-use ir::ContratoIR;
+use crate::{ast::Program, ast::Span};
+use ir::ProgramIR;
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -73,28 +73,14 @@ impl fmt::Display for Diagnostico {
 
 #[derive(Debug)]
 pub struct Analise {
-    pub ir: ContratoIR,
+    pub ir: ProgramIR,
     pub avisos: Vec<Diagnostico>,
 }
 
 /// Executa o middle-end. Em caso de falha, devolve todos os diagnósticos
 /// acumulados até o passe que encontrou erro (avisos incluídos).
-pub fn analyze(contract: &Contract) -> Result<Analise, Vec<Diagnostico>> {
-    verify_ir(contract).map_err(|erros| {
-        erros
-            .into_iter()
-            .map(|e| Diagnostico {
-                severidade: Severidade::Erro,
-                passe: passes::TIPAGEM.to_owned(),
-                linha: e.linha,
-                coluna: e.coluna,
-                mensagem: e.mensagem,
-            })
-            .collect::<Vec<_>>()
-    })?;
-
-    let mut ir = lower::lower(contract);
-    ir.passes_aplicados.push(passes::TIPAGEM.to_owned());
+pub fn analyze(program: &Program) -> Result<Analise, Vec<Diagnostico>> {
+    let mut ir = lower::lower(program)?;
     check_ir(&ir, passes::TIPAGEM)?;
 
     let mut diagnosticos = Vec::new();
@@ -118,7 +104,7 @@ pub fn analyze(contract: &Contract) -> Result<Analise, Vec<Diagnostico>> {
 
 /// Falhas aqui indicam defeito do compilador, não do programa: identificam o
 /// passe que introduziu a regressão.
-pub fn check_ir(ir: &ContratoIR, depois_de: &str) -> Result<(), Vec<Diagnostico>> {
+pub fn check_ir(ir: &ProgramIR, depois_de: &str) -> Result<(), Vec<Diagnostico>> {
     validate::validate(ir).map_err(|anomalias| {
         anomalias
             .into_iter()

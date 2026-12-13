@@ -1,5 +1,11 @@
 # Fundamentação e análise de conformidade da etapa 1
 
+> **Registro histórico:** este documento descreve uma etapa anterior ou o planejamento
+> que motivou a revisão; para executar a versão corrigida e estudar as decisões
+> implementadas, use o [guia completo](guia-apresentacao.md) e as
+> [decisões de Solidity](decisoes-solidity.md). Os comandos antigos abaixo
+> podem não corresponder à gramática atual.
+
 ## 1. Objetivo e delimitação
 
 A primeira etapa do projeto corresponde ao front-end do transpilador: recebe uma

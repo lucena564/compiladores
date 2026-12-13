@@ -32,8 +32,26 @@ pub struct Library {
 pub struct Contract {
     pub nome: String,
     pub imports: Vec<String>,
+    #[serde(default)]
+    pub estados: Vec<State>,
+    #[serde(default)]
+    pub regras_de_transicao: Vec<RegraDeTransicao>,
     pub variaveis: Vec<Variable>,
     pub funcoes: Vec<Function>,
+    pub origem: Span,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct State {
+    pub nome: String,
+    pub origem: Span,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct RegraDeTransicao {
+    pub destino: String,
+    pub estado_origem: String,
+    pub chamador: String,
     pub origem: Span,
 }
 
@@ -64,6 +82,10 @@ pub struct Param {
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct Function {
     pub nome: String,
+    #[serde(default)]
+    pub quando: Option<String>,
+    #[serde(default)]
+    pub somente: Option<String>,
     pub parametros: Vec<Param>,
     pub retorna: Option<Type>,
     pub corpo: Vec<Stmt>,
@@ -103,6 +125,9 @@ pub enum StmtKind {
     Transferir {
         valor: Expr,
         destino: Expr,
+    },
+    MudarEstado {
+        estado: String,
     },
     Retornar {
         valor: Option<Expr>,

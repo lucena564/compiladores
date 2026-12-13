@@ -1,5 +1,11 @@
 # Handoff de arquitetura: backend Solidity
 
+> **Registro histórico:** este documento descreve uma etapa anterior ou o planejamento
+> que motivou a revisão; para executar a versão corrigida e estudar as decisões
+> implementadas, use o [guia completo](guia-apresentacao.md) e as
+> [decisões de Solidity](decisoes-solidity.md). Os comandos antigos abaixo
+> podem não corresponder à gramática atual.
+
 > **Estado da implementação:** o front-end atual produz AST v3 e executa
 > `verify_program` para validar módulos, imports, escopos e tipos. As seções
 > detalhadas sobre IR, passes e linguagem abaixo descrevem a arquitetura legada

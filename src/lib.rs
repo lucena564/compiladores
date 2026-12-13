@@ -1,12 +1,12 @@
 pub mod ast;
-#[cfg(feature = "legacy-middle")]
+pub mod backend;
 pub mod middle;
 pub mod symbol_table;
 pub mod verify;
 
 use crate::ast::{
-    BinaryOp, Contract, Expr, ExprKind, Function, Library, Param, Program, Span, Stmt, StmtKind,
-    Type, UnaryOp, Variable, VERSAO_AST,
+    BinaryOp, Contract, Expr, ExprKind, Function, Library, Param, Program, RegraDeTransicao, Span,
+    State, Stmt, StmtKind, Type, UnaryOp, Variable, VERSAO_AST,
 };
 use pest::{iterators::Pair, Parser};
 use pest_derive::Parser;
@@ -30,6 +30,13 @@ fn is_keyword(rule: Rule) -> bool {
             | Rule::kw_transferir
             | Rule::kw_para
             | Rule::kw_retornar
+            | Rule::kw_estados
+            | Rule::kw_regra
+            | Rule::kw_de
+            | Rule::kw_por
+            | Rule::kw_quando
+            | Rule::kw_somente
+            | Rule::kw_mudar
     )
 }
 
@@ -273,6 +280,14 @@ fn parse_stmt(pair: Pair<'_, Rule>, original_len: usize) -> Stmt {
                 .find(|part| !is_keyword(part.as_rule()))
                 .map(|value| expression(value, original_len)),
         },
+        Rule::transition_stmt => StmtKind::MudarEstado {
+            estado: pair
+                .into_inner()
+                .find(|part| part.as_rule() == Rule::identifier)
+                .expect("transição com estado")
+                .as_str()
+                .to_owned(),
+        },
         Rule::expr_stmt => StmtKind::ExprStmt {
             expr: expression(
                 pair.into_inner().next().expect("expressão como comando"),
@@ -290,6 +305,8 @@ fn parse_function(pair: Pair<'_, Rule>, original_len: usize) -> Function {
     let nome = parts.next().expect("função com nome").as_str().to_owned();
     let mut parametros = Vec::new();
     let mut retorna = None;
+    let mut quando = None;
+    let mut somente = None;
     let mut corpo = Vec::new();
 
     for part in parts {
@@ -301,6 +318,18 @@ fn parse_function(pair: Pair<'_, Rule>, original_len: usize) -> Function {
                     .collect();
             }
             Rule::kind => retorna = Some(kind(part)),
+            Rule::guard => {
+                quando = part
+                    .into_inner()
+                    .find(|p| p.as_rule() == Rule::identifier)
+                    .map(|p| p.as_str().to_owned())
+            }
+            Rule::authorization => {
+                somente = part
+                    .into_inner()
+                    .find(|p| p.as_rule() == Rule::identifier)
+                    .map(|p| p.as_str().to_owned())
+            }
             Rule::block => corpo = parse_block(part, original_len),
             _ => unreachable!("parte de função garantida pela gramática"),
         }
@@ -308,6 +337,8 @@ fn parse_function(pair: Pair<'_, Rule>, original_len: usize) -> Function {
 
     Function {
         nome,
+        quando,
+        somente,
         parametros,
         retorna,
         corpo,
@@ -338,11 +369,43 @@ fn parse_contract(pair: Pair<'_, Rule>, original_len: usize) -> Contract {
     let mut parts = pair.into_inner().filter(|part| !is_keyword(part.as_rule()));
     let nome = parts.next().expect("contrato com nome").as_str().to_owned();
     let mut imports = Vec::new();
+    let mut estados = Vec::new();
+    let mut regras_de_transicao = Vec::new();
     let mut variaveis = Vec::new();
     let mut funcoes = Vec::new();
 
     for part in parts {
         match part.as_rule() {
+            Rule::states => {
+                for state in part.into_inner().filter(|p| p.as_rule() == Rule::state) {
+                    let origem = span(&state, original_len);
+                    estados.push(State {
+                        nome: state
+                            .into_inner()
+                            .next()
+                            .expect("estado com nome")
+                            .as_str()
+                            .to_owned(),
+                        origem,
+                    });
+                }
+            }
+            Rule::transition_rule => {
+                let origem = span(&part, original_len);
+                let mut names = part
+                    .into_inner()
+                    .filter(|p| p.as_rule() == Rule::identifier);
+                regras_de_transicao.push(RegraDeTransicao {
+                    destino: names.next().expect("regra com destino").as_str().to_owned(),
+                    estado_origem: names.next().expect("regra com origem").as_str().to_owned(),
+                    chamador: names
+                        .next()
+                        .expect("regra com chamador")
+                        .as_str()
+                        .to_owned(),
+                    origem,
+                });
+            }
             Rule::import_stmt => {
                 imports.push(
                     part.into_inner()
@@ -379,6 +442,8 @@ fn parse_contract(pair: Pair<'_, Rule>, original_len: usize) -> Contract {
     Contract {
         nome,
         imports,
+        estados,
+        regras_de_transicao,
         variaveis,
         funcoes,
         origem,

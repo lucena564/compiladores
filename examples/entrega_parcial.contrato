@@ -1,0 +1,25 @@
+# 05 — Política global: só o cliente aceita o pedido já entregue.
+contrato EnvioEntrega {
+  estados { AguardandoEnvio; Enviado; Entregue; Aceito; }
+  regra Aceito de Entregue por cliente;
+  variavel transportadora: endereco = "0x1111111111111111111111111111111111111111";
+  variavel cliente: endereco = "0x2222222222222222222222222222222222222222";
+  variavel unidades_pendentes: numero = 100;
+
+  funcao registrar_envio() quando AguardandoEnvio somente transportadora {
+    mudar para Enviado;
+  }
+
+  funcao registrar_entrega(unidades: numero) quando Enviado somente transportadora {
+    exigir unidades > 0;
+    exigir unidades <= unidades_pendentes;
+    unidades_pendentes = unidades_pendentes - unidades;
+    se unidades_pendentes == 0 {
+      mudar para Entregue;
+    }
+  }
+
+  funcao aceitar_entrega() quando Entregue somente cliente {
+    mudar para Aceito;
+  }
+}

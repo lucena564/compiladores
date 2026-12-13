@@ -6,6 +6,7 @@ description = "Front-end e middle-end de uma linguagem declarativa para contrato
 
 [features]
 default = []
+# Compatibilidade com comandos antigos; o middle-end v3 é sempre compilado.
 legacy-middle = []
 
 [dependencies]

@@ -1,5 +1,11 @@
 # Fluxo de teste manual da etapa 2 (middle-end)
 
+> **Registro histórico:** este documento descreve uma etapa anterior ou o planejamento
+> que motivou a revisão; para executar a versão corrigida e estudar as decisões
+> implementadas, use o [guia completo](guia-apresentacao.md) e as
+> [decisões de Solidity](decisoes-solidity.md). Os comandos antigos abaixo
+> podem não corresponder à gramática atual.
+
 > **Nota:** este roteiro é histórico e corresponde ao middle-end baseado na AST
 > v2. A implementação atual usa AST v3 e o middle-end legado não está adaptado;
 > não execute os comandos deste roteiro até a migração semântica ser concluída.

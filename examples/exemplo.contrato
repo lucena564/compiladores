@@ -1,0 +1,12 @@
+# 03 — Carteira de créditos; sem envio de Ether.
+contrato Carteira {
+  variavel creditos: numero = 100;
+  funcao gastar(quantidade: numero) {
+    exigir quantidade > 0;
+    exigir creditos >= quantidade;
+    creditos = creditos - quantidade;
+  }
+  funcao consultar() -> numero {
+    retornar creditos;
+  }
+}

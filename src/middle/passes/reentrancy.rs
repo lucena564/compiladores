@@ -1,48 +1,32 @@
-//! Passe de reentrância: marca funções com interações externas para receberem
-//! trava (mutex) no back-end e alerta sobre valores transferidos já alterados.
+//! Uma trava por contrato cobre todas as entradas que alteram estado.
+use super::{
+    super::{ir::*, Diagnostico},
+    cei, REENTRANCIA,
+};
 
-use std::collections::HashSet;
-
-use super::{super::ir::*, REENTRANCIA};
-use crate::{ast::Value, middle::Diagnostico};
-
-pub fn run(mut ir: ContratoIR, diagnosticos: &mut Vec<Diagnostico>) -> ContratoIR {
-    for funcao in &mut ir.funcoes {
-        let mut alteradas: HashSet<&str> = HashSet::new();
-        let mut interage = false;
-
-        for instrucao in &funcao.instrucoes {
-            if let Some(destino) = instrucao.operacao.escreve() {
-                alteradas.insert(destino);
-            }
-            let Operacao::Transferir { valor, .. } = &instrucao.operacao else {
-                continue;
-            };
-            interage = true;
-
-            if let Some(nome) = valor.referencia().filter(|n| alteradas.contains(n)) {
-                diagnosticos.push(Diagnostico::aviso(
-                    REENTRANCIA,
-                    &instrucao.origem,
-                    format!(
-                        "'{}' transfere '{nome}' depois de alterá-la nesta função; \
-                         o valor enviado será o já atualizado",
-                        funcao.nome
-                    ),
-                ));
-            }
-            if valor.valor == Value::Numero("0".into()) {
-                diagnosticos.push(Diagnostico::aviso(
-                    REENTRANCIA,
-                    &instrucao.origem,
-                    format!("'{}' transfere valor zero", funcao.nome),
-                ));
-            }
+pub fn run(mut ir: ProgramIR, diagnostics: &mut Vec<Diagnostico>) -> ProgramIR {
+    let summaries = cei::resumos(&ir);
+    for c in &mut ir.contratos {
+        c.trava_reentrancia = c.funcoes.iter().any(|f| {
+            summaries
+                .get(&(c.nome.clone(), f.nome.clone()))
+                .is_some_and(|e| e.interage)
+        });
+        for f in &mut c.funcoes {
+            f.protegida_contra_reentrancia =
+                c.trava_reentrancia && f.mutabilidade == Mutabilidade::Escrita;
+            visitar(&f.instrucoes, &mut |i| {
+                if let Operacao::Transferir { valor, .. } = &i.operacao {
+                    if matches!(&valor.kind,ExprKindIR::Numero(n) if n=="0") {
+                        diagnostics.push(Diagnostico::aviso(
+                            REENTRANCIA,
+                            &i.origem,
+                            "transferência de valor zero",
+                        ));
+                    }
+                }
+            });
         }
-
-        funcao.protegida_contra_reentrancia = interage;
     }
-
-    ir.trava_reentrancia = ir.funcoes.iter().any(|f| f.protegida_contra_reentrancia);
     ir
 }

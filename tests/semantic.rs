@@ -305,3 +305,118 @@ fn symbol_table_pushes_pops_and_resolves_lexical_shadowing() {
     assert_eq!(symbols.lookup_type("x"), Some(&Type::Numero));
     assert!(!symbols.pop_scope());
 }
+
+#[test]
+fn requires_return_on_every_path_and_rejects_dead_statements() {
+    for source in [
+        "contrato C { funcao f() -> numero {} }",
+        "contrato C { funcao f(x: logico) -> numero { se x { retornar 1; } } }",
+        "contrato C { funcao f() { retornar; exigir verdadeiro; } }",
+        "contrato C { funcao f(x: logico) { se x { retornar; } senao { retornar; } exigir verdadeiro; } }",
+    ] {
+        assert!(verify(source).is_err(), "{source}");
+    }
+    assert!(verify(
+        "contrato C { funcao f(x: logico) -> numero { se x { retornar 1; } retornar 2; } }"
+    )
+    .is_ok());
+}
+
+#[test]
+fn initializers_only_read_previously_initialized_state_and_do_not_call_functions() {
+    assert!(verify("contrato C { variavel a: numero = 1; variavel b: numero = a + 2; }").is_ok());
+    for source in [
+        "contrato C { variavel a: numero = a; }",
+        "contrato C { variavel a: numero = b; variavel b: numero = 1; }",
+        "contrato C { variavel a: numero = f(); funcao f() -> numero { retornar 1; } }",
+    ] {
+        assert!(verify(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn uint256_rejects_negation_and_forged_non_decimal_literals() {
+    assert!(verify("contrato C { funcao f() -> numero { retornar -1; } }").is_err());
+    let mut program = parse("contrato C { variavel a: numero = 1; }").unwrap();
+    for literal in ["", "-1", "abc", "0x10", "00", "01"] {
+        program.contratos[0].variaveis[0].inicial.kind =
+            contrato_simples::ast::ExprKind::Numero(literal.into());
+        assert!(verify_program(&program).is_err());
+    }
+}
+
+#[test]
+fn parameters_share_function_scope_but_nested_blocks_can_shadow_them() {
+    assert!(
+        verify("contrato C { funcao f(x: numero) { variavel x: logico = verdadeiro; } }").is_err()
+    );
+    assert!(verify("contrato C { funcao f(x: numero) { se verdadeiro { variavel x: logico = verdadeiro; exigir x; } exigir x > 0; } }").is_ok());
+}
+
+#[test]
+fn libraries_cannot_use_contract_guards_or_transfer_ether() {
+    for source in [
+        "biblioteca L { funcao f() quando Aberto {} }",
+        "biblioteca L { funcao f() somente dono {} }",
+        "biblioteca L { funcao f(d: endereco) { transferir 1 para d; } }",
+    ] {
+        assert!(verify(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn delivery_policy_survives_migration_to_v3_including_nested_branches() {
+    let source = include_str!("../examples/entrega_parcial.contrato");
+    assert!(verify(source).is_ok());
+    for (from, to, expected) in [
+        (
+            "mudar para Entregue;",
+            "mudar para Aceito;",
+            "exige quando: Entregue",
+        ),
+        (
+            "somente cliente",
+            "somente transportadora",
+            "exige somente: cliente",
+        ),
+        (
+            "mudar para Enviado;",
+            "cliente = transportadora; mudar para Enviado;",
+            "não pode ser alterado",
+        ),
+        (
+            "por cliente;",
+            "por unidades_pendentes;",
+            "deve ser uma variável endereco",
+        ),
+        (
+            "de Entregue por",
+            "de Desconhecido por",
+            "da regra de transição não declarado",
+        ),
+        (
+            "AguardandoEnvio; Enviado; Entregue; Aceito;",
+            "Aceito; AguardandoEnvio; Enviado; Entregue;",
+            "não pode ser o estado inicial",
+        ),
+    ] {
+        let changed = source.replace(from, to);
+        let errors = verify(&changed).expect_err(&changed);
+        assert!(
+            errors.iter().any(|e| e.mensagem.contains(expected)),
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn state_and_authorization_references_must_exist_and_have_the_right_type() {
+    for source in [
+        "contrato C { funcao f() quando Ausente {} }",
+        "contrato C { funcao f() { mudar para Ausente; } }",
+        "contrato C { variavel dono: numero = 0; funcao f() somente dono {} }",
+        "contrato C { estados { A; A; } }",
+    ] {
+        assert!(verify(source).is_err(), "{source}");
+    }
+}

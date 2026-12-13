@@ -7,13 +7,19 @@ program = { SOI ~ (library | contract)* ~ EOI }
 
 // Módulos
 library  = { kw_biblioteca ~ identifier ~ "{" ~ function* ~ "}" }
-contract = { kw_contrato ~ identifier ~ "{" ~ import_stmt* ~ var_decl* ~ function* ~ "}" }
+contract = { kw_contrato ~ identifier ~ "{" ~ import_stmt* ~ states? ~ transition_rule* ~ var_decl* ~ function* ~ "}" }
+
+states = { kw_estados ~ "{" ~ state+ ~ "}" }
+state = { identifier ~ ";" }
+transition_rule = { kw_regra ~ identifier ~ kw_de ~ identifier ~ kw_por ~ identifier ~ ";" }
 
 import_stmt = { kw_importar ~ identifier ~ ";" }
 var_decl    = { kw_variavel ~ identifier ~ ":" ~ kind ~ "=" ~ expr ~ ";" }
 
 // Funções e parâmetros
-function    = { kw_funcao ~ identifier ~ "(" ~ param_list? ~ ")" ~ ("->" ~ kind)? ~ block }
+function    = { kw_funcao ~ identifier ~ "(" ~ param_list? ~ ")" ~ ("->" ~ kind)? ~ guard? ~ authorization? ~ block }
+guard = { kw_quando ~ identifier }
+authorization = { kw_somente ~ identifier }
 param_list  = { param ~ ("," ~ param)* }
 param       = { identifier ~ ":" ~ kind }
 block       = { "{" ~ stmt* ~ "}" }
@@ -26,6 +32,7 @@ stmt = _{
   | while_stmt
   | require_stmt
   | transfer_stmt
+  | transition_stmt
   | return_stmt
   | assign_stmt
   | expr_stmt
@@ -37,6 +44,7 @@ if_stmt       = { kw_se ~ expr ~ block ~ (kw_senao ~ block)? }
 while_stmt    = { kw_enquanto ~ expr ~ block }
 require_stmt  = { kw_exigir ~ expr ~ ";" }
 transfer_stmt = { kw_transferir ~ expr ~ kw_para ~ expr ~ ";" }
+transition_stmt = { kw_mudar ~ kw_para ~ identifier ~ ";" }
 return_stmt   = { kw_retornar ~ expr? ~ ";" }
 expr_stmt     = { expr ~ ";" }
 
@@ -96,11 +104,19 @@ kw_exigir     = @{ "exigir" ~ !ident_char }
 kw_transferir = @{ "transferir" ~ !ident_char }
 kw_para       = @{ "para" ~ !ident_char }
 kw_retornar   = @{ "retornar" ~ !ident_char }
+kw_estados    = @{ "estados" ~ !ident_char }
+kw_regra      = @{ "regra" ~ !ident_char }
+kw_de         = @{ "de" ~ !ident_char }
+kw_por        = @{ "por" ~ !ident_char }
+kw_quando     = @{ "quando" ~ !ident_char }
+kw_somente    = @{ "somente" ~ !ident_char }
+kw_mudar      = @{ "mudar" ~ !ident_char }
 
 // Escolha ordenada: prefixos mais longos primeiro ("senao" antes de "se", "endereco" antes de "e").
 reserved = _{
     "biblioteca" | "importar" | "contrato" | "variavel" | "funcao"
   | "senao" | "se" | "enquanto" | "exigir" | "transferir" | "para" | "retornar"
   | "numero" | "texto" | "logico" | "endereco"
+  | "estados" | "regra" | "de" | "por" | "quando" | "somente" | "mudar"
   | "verdadeiro" | "falso" | "nao" | "ou" | "e"
 }

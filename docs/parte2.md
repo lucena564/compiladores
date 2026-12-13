@@ -1,5 +1,11 @@
 # Etapa 2 — Middle-end (verificador semântico e de padrões de segurança)
 
+> **Registro histórico:** este documento descreve uma etapa anterior ou o planejamento
+> que motivou a revisão; para executar a versão corrigida e estudar as decisões
+> implementadas, use o [guia completo](guia-apresentacao.md) e as
+> [decisões de Solidity](decisoes-solidity.md). Os comandos antigos abaixo
+> podem não corresponder à gramática atual.
+
 > **Estado da implementação:** este documento descreve o pipeline legado baseado
 > na AST v2. O parser atual produz AST v3; o middle-end e seus testes estão
 > isolados pela feature `legacy-middle` e ainda não foram adaptados. Os comandos

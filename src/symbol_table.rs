@@ -85,6 +85,16 @@ impl SymbolTable {
     pub fn scope_depth(&self) -> usize {
         self.scopes.len()
     }
+
+    /// Distingue uma escrita persistente de uma variável local que sombreia o nome.
+    pub fn is_global(&self, nome: &str) -> bool {
+        self.scopes
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, scope)| scope.contains_key(nome))
+            .is_some_and(|(index, _)| index == 0)
+    }
 }
 
 pub fn function_key(module: &str, function: &str) -> String {

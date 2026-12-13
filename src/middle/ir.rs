@@ -1,122 +1,133 @@
-//! IR do middle-end: AST com tipos resolvidos, categorias CEI e erros anotados.
-
+//! IR estruturada da AST v3: expressões tipadas, símbolos resolvidos e metadados.
+use crate::ast::{BinaryOp, Span, Type, UnaryOp};
 use serde::Serialize;
 
-use crate::ast::{Comparator, Span, Type, Value};
-
-pub const VERSAO_IR: u32 = 1;
+pub const VERSAO_IR: u32 = 2;
+pub type SymbolId = u32;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct ContratoIR {
+pub struct ProgramIR {
     pub versao_ir: u32,
-    pub nome: String,
-    /// O primeiro estado é o inicial.
-    pub estados: Vec<EstadoIR>,
-    pub variaveis: Vec<VariavelIR>,
-    pub funcoes: Vec<FuncaoIR>,
-    /// Catálogo enxuto de erros customizados: apenas os efetivamente usados.
-    pub erros: Vec<ErroIR>,
-    pub trava_reentrancia: bool,
+    pub bibliotecas: Vec<BibliotecaIR>,
+    pub contratos: Vec<ContratoIR>,
     pub passes_aplicados: Vec<String>,
     pub origem: Span,
 }
-
-impl ContratoIR {
-    pub fn passou(&self, passe: &str) -> bool {
-        self.passes_aplicados.iter().any(|p| p == passe)
-    }
-
-    pub fn variavel(&self, nome: &str) -> Option<&VariavelIR> {
-        self.variaveis.iter().find(|v| v.nome == nome)
-    }
-
-    pub fn possui_estado(&self, nome: &str) -> bool {
-        self.estados.iter().any(|e| e.nome == nome)
+impl ProgramIR {
+    pub fn passou(&self, nome: &str) -> bool {
+        self.passes_aplicados.iter().any(|p| p == nome)
     }
 }
-
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct BibliotecaIR {
+    pub nome: String,
+    pub funcoes: Vec<FuncaoIR>,
+    pub origem: Span,
+}
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ContratoIR {
+    pub nome: String,
+    pub imports: Vec<String>,
+    pub estados: Vec<EstadoIR>,
+    pub regras_de_transicao: Vec<RegraTransicaoIR>,
+    pub variaveis: Vec<VariavelIR>,
+    pub funcoes: Vec<FuncaoIR>,
+    pub erros: Vec<TipoErro>,
+    pub trava_reentrancia: bool,
+    pub origem: Span,
+}
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct EstadoIR {
     pub nome: String,
     pub origem: Span,
 }
-
 #[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct VariavelIR {
-    pub nome: String,
-    pub tipo: Type,
-    pub inicial: Operando,
+pub struct RegraTransicaoIR {
+    pub destino: String,
+    pub estado_origem: String,
+    pub chamador: SymbolId,
     pub origem: Span,
 }
-
-/// Valor acompanhado do tipo resolvido.
 #[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct Operando {
-    pub valor: Value,
+pub struct VariavelIR {
+    pub id: SymbolId,
+    pub nome: String,
     pub tipo: Type,
+    pub inicial: ExprIR,
+    pub origem: Span,
 }
-
-impl Operando {
-    pub fn referencia(&self) -> Option<&str> {
-        match &self.valor {
-            Value::Referencia(nome) => Some(nome),
-            _ => None,
-        }
-    }
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ParametroIR {
+    pub id: SymbolId,
+    pub nome: String,
+    pub tipo: Type,
+    pub origem: Span,
 }
-
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum Mutabilidade {
-    /// Não lê nem escreve estado (`pure`).
     Pura,
-    /// Apenas lê estado (`view`).
     Leitura,
-    /// Escreve estado ou interage com outras contas.
     Escrita,
 }
-
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct FuncaoIR {
     pub nome: String,
-    pub quando: Option<String>,
+    pub parametros: Vec<ParametroIR>,
     pub retorna: Option<Type>,
+    pub quando: Option<String>,
+    pub somente: Option<SymbolId>,
     pub mutabilidade: Mutabilidade,
     pub protegida_contra_reentrancia: bool,
     pub instrucoes: Vec<Instrucao>,
     pub origem: Span,
 }
-
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, PartialOrd)]
-#[serde(rename_all = "snake_case")]
-pub enum Categoria {
-    Verificacao,
-    Efeito,
-    Interacao,
-    Retorno,
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ExprIR {
+    pub kind: ExprKindIR,
+    pub tipo: Option<Type>,
+    pub origem: Span,
 }
-
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(tag = "categoria", content = "conteudo", rename_all = "snake_case")]
+pub enum ExprKindIR {
+    Numero(String),
+    Texto(String),
+    Logico(bool),
+    Referencia {
+        simbolo: SymbolId,
+    },
+    Unaria {
+        op: UnaryOp,
+        expr: Box<ExprIR>,
+    },
+    Binaria {
+        esquerda: Box<ExprIR>,
+        op: BinaryOp,
+        direita: Box<ExprIR>,
+    },
+    Chamada {
+        modulo: String,
+        funcao: String,
+        args: Vec<ExprIR>,
+    },
+}
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Instrucao {
     pub operacao: Operacao,
-    pub categoria: Categoria,
-    /// Inserida pelo compilador, sem correspondência direta no fonte.
     pub injetada: bool,
     pub erro: Option<ErroLocal>,
     pub origem: Span,
 }
-
 impl Instrucao {
     pub fn nova(operacao: Operacao, origem: Span) -> Self {
         Self {
-            categoria: operacao.categoria(),
             operacao,
+            origem,
             injetada: false,
             erro: None,
-            origem,
         }
     }
-
     pub fn injetada(operacao: Operacao, origem: Span) -> Self {
         Self {
             injetada: true,
@@ -124,136 +135,92 @@ impl Instrucao {
         }
     }
 }
-
 #[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(tag = "tipo", rename_all = "snake_case")]
+#[serde(tag = "comando", rename_all = "snake_case")]
 pub enum Operacao {
-    Exigir { condicao: CondicaoIR },
-    ExigirEstado { estado: String },
-    Atribuir { destino: String, valor: Operando },
-    Somar { destino: String, valor: Operando },
-    Subtrair { destino: String, valor: Operando },
-    MudarEstado { estado: String },
-    Transferir { valor: Operando, destino: Operando },
-    Retornar { valor: Operando },
+    Declarar {
+        simbolo: SymbolId,
+        nome: String,
+        tipo: Type,
+        inicial: ExprIR,
+    },
+    Atribuir {
+        destino: SymbolId,
+        valor: ExprIR,
+    },
+    Se {
+        condicao: ExprIR,
+        entao: Vec<Instrucao>,
+        senao: Vec<Instrucao>,
+    },
+    Enquanto {
+        condicao: ExprIR,
+        corpo: Vec<Instrucao>,
+    },
+    Exigir {
+        condicao: ExprIR,
+    },
+    Transferir {
+        valor: ExprIR,
+        destino: ExprIR,
+    },
+    Retornar {
+        valor: Option<ExprIR>,
+    },
+    Chamar {
+        expr: ExprIR,
+    },
+    MudarEstado {
+        estado: String,
+    },
+    ExigirEstado {
+        estado: String,
+    },
+    ExigirChamador {
+        simbolo: SymbolId,
+    },
 }
-
 impl Operacao {
-    pub fn categoria(&self) -> Categoria {
+    pub fn expressoes(&self) -> Vec<&ExprIR> {
         match self {
-            Operacao::Exigir { .. } | Operacao::ExigirEstado { .. } => Categoria::Verificacao,
-            Operacao::Atribuir { .. }
-            | Operacao::Somar { .. }
-            | Operacao::Subtrair { .. }
-            | Operacao::MudarEstado { .. } => Categoria::Efeito,
-            Operacao::Transferir { .. } => Categoria::Interacao,
-            Operacao::Retornar { .. } => Categoria::Retorno,
-        }
-    }
-
-    /// Variável de estado escrita pela operação, se houver.
-    pub fn escreve(&self) -> Option<&str> {
-        match self {
-            Operacao::Atribuir { destino, .. }
-            | Operacao::Somar { destino, .. }
-            | Operacao::Subtrair { destino, .. } => Some(destino),
-            _ => None,
-        }
-    }
-
-    /// Operandos lidos pela operação.
-    pub fn operandos(&self) -> Vec<&Operando> {
-        match self {
-            Operacao::Exigir { condicao } => condicao.operandos(),
-            Operacao::Atribuir { valor, .. }
-            | Operacao::Somar { valor, .. }
-            | Operacao::Subtrair { valor, .. }
-            | Operacao::Retornar { valor } => vec![valor],
-            Operacao::Transferir { valor, destino } => vec![valor, destino],
-            Operacao::ExigirEstado { .. } | Operacao::MudarEstado { .. } => vec![],
-        }
-    }
-
-    /// Indica se a operação lê o armazenamento do contrato.
-    pub fn le_estado(&self) -> bool {
-        matches!(
-            self,
-            Operacao::ExigirEstado { .. } | Operacao::Somar { .. } | Operacao::Subtrair { .. }
-        ) || self.operandos().iter().any(|o| o.referencia().is_some())
-    }
-
-    pub fn descricao(&self) -> String {
-        match self {
-            Operacao::Exigir { .. } => "exigir".into(),
-            Operacao::ExigirEstado { estado } => format!("exigir estado {estado}"),
-            Operacao::Atribuir { destino, .. } => format!("definir {destino}"),
-            Operacao::Somar { destino, .. } => format!("somar em {destino}"),
-            Operacao::Subtrair { destino, .. } => format!("subtrair de {destino}"),
-            Operacao::MudarEstado { estado } => format!("mudar para {estado}"),
-            Operacao::Transferir { .. } => "transferir".into(),
-            Operacao::Retornar { .. } => "retornar".into(),
+            Self::Declarar { inicial, .. } => vec![inicial],
+            Self::Atribuir { valor, .. } => vec![valor],
+            Self::Se { condicao, .. }
+            | Self::Enquanto { condicao, .. }
+            | Self::Exigir { condicao } => vec![condicao],
+            Self::Transferir { valor, destino } => vec![valor, destino],
+            Self::Retornar { valor } => valor.iter().collect(),
+            Self::Chamar { expr } => vec![expr],
+            _ => vec![],
         }
     }
 }
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(tag = "forma", rename_all = "snake_case")]
-pub enum CondicaoIR {
-    Valor {
-        valor: Operando,
-    },
-    Comparacao {
-        esquerda: Operando,
-        operador: Comparator,
-        direita: Operando,
-    },
-}
-
-impl CondicaoIR {
-    pub fn operandos(&self) -> Vec<&Operando> {
-        match self {
-            CondicaoIR::Valor { valor } => vec![valor],
-            CondicaoIR::Comparacao {
-                esquerda, direita, ..
-            } => vec![esquerda, direita],
-        }
-    }
-}
-
-/// Classes de erro do tratamento unificado; o back-end as mapeia para custom errors.
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TipoErro {
     EstadoInvalido,
+    ChamadorNaoAutorizado,
     CondicaoNaoAtendida,
     SaldoInsuficiente,
     TransferenciaFalhou,
     ChamadaReentrante,
 }
-
-/// Ponto de reversão: classe do erro e código único no contrato.
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 pub struct ErroLocal {
     pub tipo: TipoErro,
     pub codigo: u32,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum TipoParametro {
-    Numero,
-    Endereco,
-    Estado,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct ParametroErro {
-    pub nome: &'static str,
-    pub tipo: TipoParametro,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct ErroIR {
-    pub tipo: TipoErro,
-    pub parametros: Vec<ParametroErro>,
-    pub descricao: &'static str,
+/// Percorre inclusive os corpos de condicionais e laços na ordem da fonte.
+pub fn visitar(instrucoes: &[Instrucao], f: &mut impl FnMut(&Instrucao)) {
+    for i in instrucoes {
+        f(i);
+        match &i.operacao {
+            Operacao::Se { entao, senao, .. } => {
+                visitar(entao, f);
+                visitar(senao, f);
+            }
+            Operacao::Enquanto { corpo, .. } => visitar(corpo, f),
+            _ => (),
+        }
+    }
 }

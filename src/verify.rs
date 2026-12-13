@@ -5,8 +5,8 @@ use std::{
 
 use crate::{
     ast::{
-        BinaryOp, Contract, Expr, ExprKind, Function, Library, Program, Span, Stmt, StmtKind, Type,
-        UnaryOp, VERSAO_AST,
+        BinaryOp, Contract, Expr, ExprKind, Function, Library, Program, RegraDeTransicao, Span,
+        State, Stmt, StmtKind, Type, UnaryOp, VERSAO_AST,
     },
     symbol_table::{function_key, FunctionSig, FunctionSignatures, SymbolTable},
 };
@@ -51,6 +51,8 @@ struct ModuleContext<'a> {
     imports: &'a HashSet<String>,
     libraries: &'a HashSet<String>,
     function_signatures: &'a FunctionSignatures,
+    states: &'a [State],
+    policies: &'a [RegraDeTransicao],
 }
 
 pub fn verify_program(program: &Program) -> Result<(), Vec<SemanticError>> {
@@ -186,6 +188,8 @@ fn verify_library(
         imports: &imports,
         libraries: &libraries,
         function_signatures: signatures,
+        states: &[],
+        policies: &[],
     };
     for function in &library.funcoes {
         verify_function(function, &symbols, &context, errors);
@@ -220,6 +224,15 @@ fn verify_contract(
         .iter()
         .map(|function| function.nome.as_str())
         .collect::<HashSet<_>>();
+    let context = ModuleContext {
+        nome: &contract.nome,
+        kind: ModuleKind::Contract,
+        imports: &imports,
+        libraries,
+        function_signatures: signatures,
+        states: &contract.estados,
+        policies: &contract.regras_de_transicao,
+    };
     for variable in &contract.variaveis {
         if function_names.contains(variable.nome.as_str()) {
             errors.push(SemanticError::new(
@@ -230,21 +243,69 @@ fn verify_contract(
                 ),
             ));
         }
+        // Inicializadores só enxergam declarações anteriores: sem ciclos nem
+        // leituras de valores que ainda não foram inicializados no construtor.
+        if contains_call(&variable.inicial) {
+            errors.push(SemanticError::new(
+                &variable.origem,
+                "inicializador de variável de estado não pode chamar funções",
+            ));
+        } else if let Err(error) =
+            check_expr_as(&variable.inicial, &variable.tipo, &symbols, &context)
+        {
+            errors.push(error);
+        }
         if let Err(error) = symbols.insert(&variable.nome, variable.tipo.clone()) {
             errors.push(SemanticError::new(&variable.origem, error.mensagem));
         }
     }
 
-    let context = ModuleContext {
-        nome: &contract.nome,
-        kind: ModuleKind::Contract,
-        imports: &imports,
-        libraries,
-        function_signatures: signatures,
-    };
-    for variable in &contract.variaveis {
-        if let Err(error) = check_expr_as(&variable.inicial, &variable.tipo, &symbols, &context) {
-            errors.push(error);
+    let mut states = HashSet::new();
+    for state in &contract.estados {
+        if !states.insert(state.nome.as_str()) {
+            errors.push(SemanticError::new(
+                &state.origem,
+                format!("estado '{}' declarado mais de uma vez", state.nome),
+            ));
+        }
+    }
+    let mut destinations = HashSet::new();
+    for policy in &contract.regras_de_transicao {
+        for state in [&policy.destino, &policy.estado_origem] {
+            if !states.contains(state.as_str()) {
+                errors.push(SemanticError::new(
+                    &policy.origem,
+                    format!("estado '{state}' da regra de transição não declarado"),
+                ));
+            }
+        }
+        if symbols.lookup_type(&policy.chamador) != Some(&Type::Endereco) {
+            errors.push(SemanticError::new(
+                &policy.origem,
+                format!(
+                    "chamador '{}' deve ser uma variável endereco do contrato",
+                    policy.chamador
+                ),
+            ));
+        }
+        if !destinations.insert(policy.destino.as_str()) {
+            errors.push(SemanticError::new(
+                &policy.origem,
+                format!("mais de uma regra para o destino '{}'", policy.destino),
+            ));
+        }
+        if contract
+            .estados
+            .first()
+            .is_some_and(|s| s.nome == policy.destino)
+        {
+            errors.push(SemanticError::new(
+                &policy.origem,
+                format!(
+                    "estado '{}' é protegido e não pode ser o estado inicial",
+                    policy.destino
+                ),
+            ));
         }
     }
 
@@ -259,6 +320,30 @@ fn verify_function(
     context: &ModuleContext<'_>,
     errors: &mut Vec<SemanticError>,
 ) {
+    if context.kind == ModuleKind::Library
+        && (function.quando.is_some() || function.somente.is_some())
+    {
+        errors.push(SemanticError::new(
+            &function.origem,
+            "biblioteca não possui estado nem autorização de contrato",
+        ));
+    }
+    if let Some(state) = &function.quando {
+        if !context.states.iter().any(|s| &s.nome == state) {
+            errors.push(SemanticError::new(
+                &function.origem,
+                format!("estado '{state}' não foi declarado"),
+            ));
+        }
+    }
+    if let Some(caller) = &function.somente {
+        if module_symbols.lookup_type(caller) != Some(&Type::Endereco) {
+            errors.push(SemanticError::new(
+                &function.origem,
+                "'somente' exige uma variável do contrato do tipo endereco",
+            ));
+        }
+    }
     let mut symbols = module_symbols.clone();
     symbols.push_scope();
 
@@ -273,9 +358,45 @@ fn verify_function(
         &mut symbols,
         function,
         context,
-        true,
+        false,
         errors,
     );
+    if function.retorna.is_some() && !block_returns(&function.corpo) {
+        errors.push(SemanticError::new(
+            &function.origem,
+            format!(
+                "função '{}' deve retornar um valor em todos os caminhos",
+                function.nome
+            ),
+        ));
+    }
+}
+
+fn contains_call(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Chamada { .. } => true,
+        ExprKind::Unaria { expr, .. } => contains_call(expr),
+        ExprKind::Binaria {
+            esquerda, direita, ..
+        } => contains_call(esquerda) || contains_call(direita),
+        _ => false,
+    }
+}
+
+fn statement_returns(stmt: &Stmt) -> bool {
+    match &stmt.kind {
+        StmtKind::Retornar { .. } => true,
+        StmtKind::Se {
+            entao,
+            senao: Some(senao),
+            ..
+        } => block_returns(entao) && block_returns(senao),
+        _ => false,
+    }
+}
+
+fn block_returns(statements: &[Stmt]) -> bool {
+    statements.iter().any(statement_returns)
 }
 
 fn check_block(
@@ -289,10 +410,18 @@ fn check_block(
     if nested_scope {
         symbols.push_scope();
     }
+    let mut terminated = false;
     for statement in statements {
+        if terminated {
+            errors.push(SemanticError::new(
+                &statement.origem,
+                "comando inalcançável após retorno em todos os caminhos",
+            ));
+        }
         if let Err(error) = check_stmt(statement, symbols, function, context, errors) {
             errors.push(error);
         }
+        terminated |= statement_returns(statement);
     }
     if nested_scope {
         symbols.pop_scope();
@@ -318,6 +447,13 @@ fn check_stmt(
                 .map_err(|error| SemanticError::new(&statement.origem, error.mensagem))
         }
         StmtKind::Atribuir { destino, valor } => {
+            if symbols.is_global(destino) && context.policies.iter().any(|p| &p.chamador == destino)
+            {
+                return Err(SemanticError::new(
+                    &statement.origem,
+                    format!("chamador '{destino}' da regra de transição não pode ser alterado"),
+                ));
+            }
             let Some(symbol) = symbols.lookup(destino) else {
                 return Err(SemanticError::new(
                     &statement.origem,
@@ -353,8 +489,43 @@ fn check_stmt(
             Ok(())
         }
         StmtKind::Transferir { valor, destino } => {
+            if context.kind == ModuleKind::Library {
+                return Err(SemanticError::new(
+                    &statement.origem,
+                    "bibliotecas são puras e não podem transferir valores",
+                ));
+            }
             check_expr_as(valor, &Type::Numero, symbols, context)?;
             check_expr_as(destino, &Type::Endereco, symbols, context)?;
+            Ok(())
+        }
+        StmtKind::MudarEstado { estado } => {
+            if !context.states.iter().any(|s| &s.nome == estado) {
+                return Err(SemanticError::new(
+                    &statement.origem,
+                    format!("estado '{estado}' não foi declarado"),
+                ));
+            }
+            for policy in context.policies.iter().filter(|p| &p.destino == estado) {
+                if function.quando.as_ref() != Some(&policy.estado_origem) {
+                    errors.push(SemanticError::new(
+                        &statement.origem,
+                        format!(
+                            "transição para '{estado}' exige quando: {}",
+                            policy.estado_origem
+                        ),
+                    ));
+                }
+                if function.somente.as_ref() != Some(&policy.chamador) {
+                    errors.push(SemanticError::new(
+                        &statement.origem,
+                        format!(
+                            "transição para '{estado}' exige somente: {}",
+                            policy.chamador
+                        ),
+                    ));
+                }
+            }
             Ok(())
         }
         StmtKind::Retornar { valor } => match (&function.retorna, valor) {
@@ -432,10 +603,14 @@ fn check_expr(
             )
         }),
         ExprKind::Unaria { op, expr } => {
-            let expected = match op {
-                UnaryOp::Neg => Type::Numero,
-                UnaryOp::Nao => Type::Logico,
-            };
+            let expected =
+                match op {
+                    UnaryOp::Neg => return Err(SemanticError::new(
+                        &expression.origem,
+                        "negação numérica não é permitida: numero representa uint256 não negativo",
+                    )),
+                    UnaryOp::Nao => Type::Logico,
+                };
             check_expr_as(expr, &expected, symbols, context)?;
             Ok(expected)
         }
@@ -600,6 +775,12 @@ fn type_name(ty: &Type) -> &'static str {
 }
 
 fn fits_uint256(value: &str) -> bool {
+    if value.is_empty()
+        || !value.bytes().all(|c| c.is_ascii_digit())
+        || (value.len() > 1 && value.starts_with('0'))
+    {
+        return false;
+    }
     let normalized = value.trim_start_matches('0');
     let normalized = if normalized.is_empty() {
         "0"

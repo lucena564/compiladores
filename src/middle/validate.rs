@@ -1,336 +1,363 @@
-//! VerifyIR do middle-end. Executado após cada passe para localizar regressões:
-//! confere invariantes estruturais e as garantias dos passes já aplicados.
+//! Fronteira de confiança da IR: reconstrói o programa e recalcula as garantias.
+//!
+//! Não aceita flags fornecidas pelo chamador como prova. Os IDs são conferidos,
+//! a AST reconstruída passa pelo verificador, e cada passe declarado é refeito
+//! sem chamar `analyze` (evita recursão de validações). A comparação canônica
+//! detecta tipos, escopos, chamadas, guardas e metadados adulterados.
+use super::{ir::*, lower, passes, Severidade};
+use crate::ast::{self, Expr, ExprKind, Function, Program, Stmt, StmtKind};
+use std::collections::HashMap;
 
-use std::collections::HashSet;
-
-use crate::{
-    ast::{Comparator, Span, Type, Value},
-    verify::is_address_literal,
-};
-
-use super::{ir::*, passes};
-
+#[derive(Debug, Clone, PartialEq)]
 pub struct Anomalia {
-    pub origem: Span,
+    pub origem: ast::Span,
     pub mensagem: String,
 }
-
-pub fn validate(ir: &ContratoIR) -> Result<(), Vec<Anomalia>> {
-    let mut v = Validador {
-        ir,
-        anomalias: Vec::new(),
-    };
-    v.contrato();
-    for funcao in &ir.funcoes {
-        v.funcao(funcao);
-    }
-    if v.anomalias.is_empty() {
-        Ok(())
-    } else {
-        Err(v.anomalias)
-    }
+struct Rebuild {
+    names: HashMap<SymbolId, String>,
+    errors: Vec<Anomalia>,
 }
-
-struct Validador<'a> {
-    ir: &'a ContratoIR,
-    anomalias: Vec<Anomalia>,
-}
-
-impl Validador<'_> {
-    fn erro(&mut self, origem: &Span, mensagem: impl Into<String>) {
-        self.anomalias.push(Anomalia {
-            origem: origem.clone(),
-            mensagem: mensagem.into(),
+impl Rebuild {
+    fn error(&mut self, origin: &ast::Span, msg: impl Into<String>) {
+        self.errors.push(Anomalia {
+            origem: origin.clone(),
+            mensagem: msg.into(),
         });
     }
-
-    fn contrato(&mut self) {
-        let ir = self.ir;
-        if ir.versao_ir != VERSAO_IR {
-            self.erro(
-                &ir.origem,
-                format!("versão de IR inesperada: {}", ir.versao_ir),
-            );
-        }
-        if ir.nome.is_empty() {
-            self.erro(&ir.origem, "contrato sem nome");
-        }
-
-        let mut nomes = HashSet::new();
-        for estado in &ir.estados {
-            if !nomes.insert(&estado.nome) {
-                self.erro(
-                    &estado.origem,
-                    format!("estado '{}' duplicado", estado.nome),
-                );
-            }
-        }
-        let mut nomes = HashSet::new();
-        for variavel in &ir.variaveis {
-            if !nomes.insert(&variavel.nome) {
-                self.erro(
-                    &variavel.origem,
-                    format!("variável '{}' duplicada", variavel.nome),
-                );
-            }
-            self.operando(&variavel.inicial, &variavel.origem);
-            if variavel.inicial.tipo != variavel.tipo {
-                self.erro(
-                    &variavel.origem,
-                    format!("inicialização de '{}' com tipo divergente", variavel.nome),
-                );
-            }
-        }
-        let mut nomes = HashSet::new();
-        for funcao in &ir.funcoes {
-            if !nomes.insert(&funcao.nome) {
-                self.erro(
-                    &funcao.origem,
-                    format!("função '{}' duplicada", funcao.nome),
-                );
-            }
-        }
-
-        let mut catalogo = HashSet::new();
-        for erro in &ir.erros {
-            if !catalogo.insert(erro.tipo) {
-                self.erro(
-                    &ir.origem,
-                    format!("erro {:?} duplicado no catálogo", erro.tipo),
-                );
-            }
-        }
-
-        if ir.passou(passes::REENTRANCIA) {
-            let esperado = ir.funcoes.iter().any(|f| f.protegida_contra_reentrancia);
-            if ir.trava_reentrancia != esperado {
-                self.erro(
-                    &ir.origem,
-                    "trava de reentrância do contrato inconsistente com as funções",
-                );
-            }
-        }
-
-        if ir.passou(passes::TRATAMENTO_DE_ERROS) {
-            let mut usados: HashSet<TipoErro> = ir
-                .funcoes
-                .iter()
-                .flat_map(|f| &f.instrucoes)
-                .filter_map(|i| i.erro.map(|e| e.tipo))
-                .collect();
-            if ir.trava_reentrancia {
-                usados.insert(TipoErro::ChamadaReentrante);
-            }
-            if usados != catalogo {
-                self.erro(
-                    &ir.origem,
-                    "catálogo de erros não corresponde aos erros usados",
-                );
-            }
-            let mut codigos = HashSet::new();
-            for instrucao in ir.funcoes.iter().flat_map(|f| &f.instrucoes) {
-                if let Some(erro) = instrucao.erro {
-                    if !codigos.insert(erro.codigo) {
-                        self.erro(
-                            &instrucao.origem,
-                            format!("código de erro {} repetido", erro.codigo),
-                        );
-                    }
-                }
-            }
+    fn insert(&mut self, id: SymbolId, name: &str, origin: &ast::Span) {
+        if self.names.insert(id, name.to_owned()).is_some() {
+            self.error(origin, format!("ID de símbolo duplicado: {id}"));
         }
     }
-
-    fn funcao(&mut self, funcao: &FuncaoIR) {
-        let ir = self.ir;
-
-        if let Some(estado) = &funcao.quando {
-            if !ir.possui_estado(estado) {
-                self.erro(&funcao.origem, format!("estado '{estado}' não declarado"));
-            }
-        }
-
-        for instrucao in &funcao.instrucoes {
-            self.instrucao(funcao, instrucao);
-        }
-
-        if ir.passou(passes::MAQUINA_DE_ESTADOS) {
-            let guardas: Vec<usize> = funcao
-                .instrucoes
-                .iter()
-                .enumerate()
-                .filter(|(_, i)| matches!(i.operacao, Operacao::ExigirEstado { .. }))
-                .map(|(n, _)| n)
-                .collect();
-            let esperado = match &funcao.quando {
-                Some(estado) => {
-                    guardas == [0]
-                        && funcao.instrucoes[0].operacao
-                            == Operacao::ExigirEstado {
-                                estado: estado.clone(),
-                            }
-                }
-                None => guardas.is_empty(),
-            };
-            if !esperado {
-                self.erro(
-                    &funcao.origem,
-                    format!(
-                        "guarda de estado ausente ou fora do início em '{}'",
-                        funcao.nome
-                    ),
-                );
-            }
-        }
-
-        if ir.passou(passes::CHECKS_EFFECTS_INTERACTIONS) {
-            let mut fase = Categoria::Verificacao;
-            for (n, instrucao) in funcao.instrucoes.iter().enumerate() {
-                if instrucao.categoria == Categoria::Retorno && n + 1 != funcao.instrucoes.len() {
-                    self.erro(&instrucao.origem, "retornar não é a última instrução");
-                }
-                if instrucao.injetada {
-                    continue;
-                }
-                if instrucao.categoria < fase {
-                    self.erro(
-                        &instrucao.origem,
-                        format!("ordem CEI violada em '{}'", funcao.nome),
-                    );
-                }
-                fase = instrucao.categoria;
-            }
-            if funcao.mutabilidade != passes::cei::mutabilidade(funcao) {
-                self.erro(
-                    &funcao.origem,
-                    format!("mutabilidade de '{}' inconsistente", funcao.nome),
-                );
-            }
-        }
-
-        if ir.passou(passes::REENTRANCIA) {
-            let interage = funcao
-                .instrucoes
-                .iter()
-                .any(|i| i.categoria == Categoria::Interacao);
-            if funcao.protegida_contra_reentrancia != interage {
-                self.erro(
-                    &funcao.origem,
-                    format!("proteção de reentrância de '{}' inconsistente", funcao.nome),
-                );
-            }
-        }
-    }
-
-    fn instrucao(&mut self, funcao: &FuncaoIR, instrucao: &Instrucao) {
-        let ir = self.ir;
-        let origem = &instrucao.origem;
-
-        if instrucao.categoria != instrucao.operacao.categoria() {
-            self.erro(origem, "categoria da instrução diverge da operação");
-        }
-        if instrucao.injetada && instrucao.categoria != Categoria::Verificacao {
-            self.erro(origem, "apenas verificações podem ser injetadas");
-        }
-        for operando in instrucao.operacao.operandos() {
-            self.operando(operando, origem);
-        }
-
-        match &instrucao.operacao {
-            Operacao::Exigir { condicao } => match condicao {
-                CondicaoIR::Valor { valor } => self.tipo(valor, &Type::Logico, origem),
-                CondicaoIR::Comparacao {
-                    esquerda,
-                    operador,
-                    direita,
-                } => {
-                    if esquerda.tipo != direita.tipo {
-                        self.erro(origem, "comparação entre tipos diferentes");
-                    }
-                    if !matches!(operador, Comparator::Igual | Comparator::Diferente) {
-                        self.tipo(esquerda, &Type::Numero, origem);
-                    }
-                }
-            },
-            Operacao::ExigirEstado { estado } | Operacao::MudarEstado { estado } => {
-                if !ir.possui_estado(estado) {
-                    self.erro(origem, format!("estado '{estado}' não declarado"));
-                }
-            }
-            Operacao::Atribuir { destino, valor } => match ir.variavel(destino) {
-                Some(v) => self.tipo(valor, &v.tipo.clone(), origem),
-                None => self.erro(origem, format!("destino '{destino}' não resolvido")),
-            },
-            Operacao::Somar { destino, valor } | Operacao::Subtrair { destino, valor } => {
-                match ir.variavel(destino) {
-                    Some(v) if v.tipo == Type::Numero => {}
-                    Some(_) => self.erro(origem, format!("destino '{destino}' não é numero")),
-                    None => self.erro(origem, format!("destino '{destino}' não resolvido")),
-                }
-                self.tipo(valor, &Type::Numero, origem);
-            }
-            Operacao::Transferir { valor, destino } => {
-                self.tipo(valor, &Type::Numero, origem);
-                self.tipo(destino, &Type::Endereco, origem);
-            }
-            Operacao::Retornar { valor } => match &funcao.retorna {
-                Some(tipo) => self.tipo(valor, tipo, origem),
-                None => self.erro(origem, "retornar em função sem tipo de retorno"),
-            },
-        }
-
-        match instrucao.erro {
-            Some(erro) => {
-                if !ir.erros.iter().any(|e| e.tipo == erro.tipo) {
-                    self.erro(origem, format!("erro {:?} ausente do catálogo", erro.tipo));
-                }
-            }
+    fn name(&mut self, id: SymbolId, origin: &ast::Span) -> String {
+        match self.names.get(&id) {
+            Some(n) => n.clone(),
             None => {
-                let pode_falhar = matches!(
-                    instrucao.categoria,
-                    Categoria::Verificacao | Categoria::Interacao
-                );
-                if pode_falhar && ir.passou(passes::TRATAMENTO_DE_ERROS) {
-                    self.erro(origem, "instrução que pode reverter sem erro associado");
-                }
+                self.error(origin, format!("referência a símbolo inexistente: {id}"));
+                format!("simbolo_invalido_{id}")
             }
         }
     }
-
-    fn operando(&mut self, operando: &Operando, origem: &Span) {
-        let coerente = match &operando.valor {
-            Value::Numero(_) => operando.tipo == Type::Numero,
-            Value::Logico(_) => operando.tipo == Type::Logico,
-            Value::Texto(texto) => match operando.tipo {
-                Type::Texto => true,
-                Type::Endereco => is_address_literal(texto),
-                _ => false,
+    fn expr(&mut self, e: &ExprIR) -> Expr {
+        let kind = match &e.kind {
+            ExprKindIR::Numero(n) => ExprKind::Numero(n.clone()),
+            ExprKindIR::Texto(t) => ExprKind::Texto(t.clone()),
+            ExprKindIR::Logico(b) => ExprKind::Logico(*b),
+            ExprKindIR::Referencia { simbolo } => {
+                ExprKind::Identificador(self.name(*simbolo, &e.origem))
+            }
+            ExprKindIR::Unaria { op, expr } => ExprKind::Unaria {
+                op: *op,
+                expr: Box::new(self.expr(expr)),
             },
-            Value::Referencia(nome) => match self.ir.variavel(nome) {
-                Some(v) => v.tipo == operando.tipo,
-                None => {
-                    self.erro(origem, format!("referência '{nome}' não resolvida"));
-                    return;
-                }
+            ExprKindIR::Binaria {
+                esquerda,
+                op,
+                direita,
+            } => ExprKind::Binaria {
+                esquerda: Box::new(self.expr(esquerda)),
+                op: *op,
+                direita: Box::new(self.expr(direita)),
+            },
+            ExprKindIR::Chamada {
+                modulo,
+                funcao,
+                args,
+            } => ExprKind::Chamada {
+                modulo: Some(modulo.clone()),
+                funcao: funcao.clone(),
+                args: args.iter().map(|e| self.expr(e)).collect(),
             },
         };
-        if !coerente {
-            self.erro(
-                origem,
-                format!(
-                    "operando com tipo não resolvido ou incoerente: {:?}",
-                    operando.valor
-                ),
-            );
+        Expr {
+            kind,
+            origem: e.origem.clone(),
         }
     }
+    fn qualify_calls(expr: &mut Expr, module: &str) {
+        match &mut expr.kind {
+            ExprKind::Chamada { modulo, args, .. } => {
+                if modulo.as_deref() == Some(module) {
+                    *modulo = None;
+                }
+                for arg in args {
+                    Self::qualify_calls(arg, module);
+                }
+            }
+            ExprKind::Unaria { expr, .. } => Self::qualify_calls(expr, module),
+            ExprKind::Binaria {
+                esquerda, direita, ..
+            } => {
+                Self::qualify_calls(esquerda, module);
+                Self::qualify_calls(direita, module);
+            }
+            _ => (),
+        }
+    }
+    fn module_expr(&mut self, e: &ExprIR, module: &str) -> Expr {
+        let mut e = self.expr(e);
+        Self::qualify_calls(&mut e, module);
+        e
+    }
+    fn register_body(&mut self, body: &[Instrucao]) {
+        for i in body {
+            match &i.operacao {
+                Operacao::Declarar { simbolo, nome, .. } => self.insert(*simbolo, nome, &i.origem),
+                Operacao::Se { entao, senao, .. } => {
+                    self.register_body(entao);
+                    self.register_body(senao);
+                }
+                Operacao::Enquanto { corpo, .. } => self.register_body(corpo),
+                _ => (),
+            }
+        }
+    }
+    fn block(&mut self, body: &[Instrucao], module: &str) -> Vec<Stmt> {
+        body.iter()
+            .filter_map(|i| {
+                if matches!(
+                    &i.operacao,
+                    Operacao::ExigirEstado { .. } | Operacao::ExigirChamador { .. }
+                ) {
+                    if !i.injetada {
+                        self.error(
+                            &i.origem,
+                            "guarda interna precisa ser marcada como injetada",
+                        );
+                    }
+                    return None;
+                }
+                if i.injetada {
+                    self.error(&i.origem, "operação marcada como injetada não reconhecida");
+                }
+                let kind = match &i.operacao {
+                    Operacao::Declarar {
+                        nome,
+                        tipo,
+                        inicial,
+                        ..
+                    } => StmtKind::VarLocal {
+                        nome: nome.clone(),
+                        tipo: tipo.clone(),
+                        inicial: self.module_expr(inicial, module),
+                    },
+                    Operacao::Atribuir { destino, valor } => StmtKind::Atribuir {
+                        destino: self.name(*destino, &i.origem),
+                        valor: self.module_expr(valor, module),
+                    },
+                    Operacao::Se {
+                        condicao,
+                        entao,
+                        senao,
+                    } => StmtKind::Se {
+                        condicao: self.module_expr(condicao, module),
+                        entao: self.block(entao, module),
+                        senao: if senao.is_empty() {
+                            None
+                        } else {
+                            Some(self.block(senao, module))
+                        },
+                    },
+                    Operacao::Enquanto { condicao, corpo } => StmtKind::Enquanto {
+                        condicao: self.module_expr(condicao, module),
+                        corpo: self.block(corpo, module),
+                    },
+                    Operacao::Exigir { condicao } => StmtKind::Exigir {
+                        condicao: self.module_expr(condicao, module),
+                    },
+                    Operacao::Transferir { valor, destino } => StmtKind::Transferir {
+                        valor: self.module_expr(valor, module),
+                        destino: self.module_expr(destino, module),
+                    },
+                    Operacao::Retornar { valor } => StmtKind::Retornar {
+                        valor: valor.as_ref().map(|e| self.module_expr(e, module)),
+                    },
+                    Operacao::Chamar { expr } => StmtKind::ExprStmt {
+                        expr: self.module_expr(expr, module),
+                    },
+                    Operacao::MudarEstado { estado } => StmtKind::MudarEstado {
+                        estado: estado.clone(),
+                    },
+                    Operacao::ExigirEstado { .. } | Operacao::ExigirChamador { .. } => return None,
+                };
+                Some(Stmt {
+                    kind,
+                    origem: i.origem.clone(),
+                })
+            })
+            .collect()
+    }
+    fn function(&mut self, f: &FuncaoIR, module: &str) -> Function {
+        Function {
+            nome: f.nome.clone(),
+            parametros: f
+                .parametros
+                .iter()
+                .map(|p| ast::Param {
+                    nome: p.nome.clone(),
+                    tipo: p.tipo.clone(),
+                    origem: p.origem.clone(),
+                })
+                .collect(),
+            retorna: f.retorna.clone(),
+            quando: f.quando.clone(),
+            somente: f.somente.map(|id| self.name(id, &f.origem)),
+            corpo: self.block(&f.instrucoes, module),
+            origem: f.origem.clone(),
+        }
+    }
+    fn program(&mut self, p: &ProgramIR) -> Program {
+        // Todos os IDs são registrados antes das referências; a reconstrução
+        // canônica posterior verifica onde cada ID pode ser utilizado.
+        for c in &p.contratos {
+            for v in &c.variaveis {
+                self.insert(v.id, &v.nome, &v.origem);
+            }
+        }
+        for f in p
+            .bibliotecas
+            .iter()
+            .flat_map(|l| &l.funcoes)
+            .chain(p.contratos.iter().flat_map(|c| &c.funcoes))
+        {
+            for param in &f.parametros {
+                self.insert(param.id, &param.nome, &param.origem);
+            }
+            self.register_body(&f.instrucoes);
+        }
+        let bibliotecas = p
+            .bibliotecas
+            .iter()
+            .map(|l| ast::Library {
+                nome: l.nome.clone(),
+                funcoes: l
+                    .funcoes
+                    .iter()
+                    .map(|f| self.function(f, &l.nome))
+                    .collect(),
+                origem: l.origem.clone(),
+            })
+            .collect();
+        let contratos = p
+            .contratos
+            .iter()
+            .map(|c| ast::Contract {
+                nome: c.nome.clone(),
+                imports: c.imports.clone(),
+                estados: c
+                    .estados
+                    .iter()
+                    .map(|s| ast::State {
+                        nome: s.nome.clone(),
+                        origem: s.origem.clone(),
+                    })
+                    .collect(),
+                regras_de_transicao: c
+                    .regras_de_transicao
+                    .iter()
+                    .map(|r| ast::RegraDeTransicao {
+                        destino: r.destino.clone(),
+                        estado_origem: r.estado_origem.clone(),
+                        chamador: self.name(r.chamador, &r.origem),
+                        origem: r.origem.clone(),
+                    })
+                    .collect(),
+                variaveis: c
+                    .variaveis
+                    .iter()
+                    .map(|v| ast::Variable {
+                        nome: v.nome.clone(),
+                        tipo: v.tipo.clone(),
+                        inicial: self.module_expr(&v.inicial, &c.nome),
+                        origem: v.origem.clone(),
+                    })
+                    .collect(),
+                funcoes: c
+                    .funcoes
+                    .iter()
+                    .map(|f| self.function(f, &c.nome))
+                    .collect(),
+                origem: c.origem.clone(),
+            })
+            .collect();
+        Program {
+            versao_ast: ast::VERSAO_AST,
+            bibliotecas,
+            contratos,
+            origem: p.origem.clone(),
+        }
+    }
+}
 
-    fn tipo(&mut self, operando: &Operando, esperado: &Type, origem: &Span) {
-        if operando.tipo != *esperado {
-            self.erro(
-                origem,
-                format!("esperado {esperado:?}, encontrado {:?}", operando.tipo),
-            );
-        }
+pub fn validate(ir: &ProgramIR) -> Result<(), Vec<Anomalia>> {
+    let mut r = Rebuild {
+        names: HashMap::new(),
+        errors: Vec::new(),
+    };
+    if ir.versao_ir != VERSAO_IR {
+        r.error(&ir.origem, "versão de IR incompatível");
     }
+    let expected_names = std::iter::once(passes::TIPAGEM)
+        .chain(passes::PIPELINE.iter().map(|(n, _)| *n))
+        .collect::<Vec<_>>();
+    if ir.passes_aplicados.is_empty()
+        || ir.passes_aplicados.len() > expected_names.len()
+        || ir
+            .passes_aplicados
+            .iter()
+            .zip(&expected_names)
+            .any(|(a, b)| a != b)
+    {
+        r.error(
+            &ir.origem,
+            "lista de passes não é um prefixo válido do pipeline",
+        );
+    }
+    let program = r.program(ir);
+    if !r.errors.is_empty() {
+        return Err(r.errors);
+    }
+    let mut expected = match lower::lower(&program) {
+        Ok(ir) => ir,
+        Err(errors) => {
+            return Err(errors
+                .into_iter()
+                .map(|e| Anomalia {
+                    origem: ast::Span {
+                        linha: e.linha,
+                        coluna: e.coluna,
+                        ..ir.origem.clone()
+                    },
+                    mensagem: e.mensagem,
+                })
+                .collect())
+        }
+    };
+    for (name, pass) in passes::PIPELINE {
+        if !ir.passou(name) {
+            break;
+        }
+        let mut diagnostics = Vec::new();
+        expected = pass(expected, &mut diagnostics);
+        let failures = diagnostics
+            .into_iter()
+            .filter(|d| d.severidade == Severidade::Erro)
+            .map(|e| Anomalia {
+                origem: ast::Span {
+                    linha: e.linha,
+                    coluna: e.coluna,
+                    ..ir.origem.clone()
+                },
+                mensagem: e.mensagem,
+            })
+            .collect::<Vec<_>>();
+        if !failures.is_empty() {
+            return Err(failures);
+        }
+        expected.passes_aplicados.push(name.to_owned());
+    }
+    if &expected != ir {
+        return Err(vec![Anomalia{origem:ir.origem.clone(),mensagem:"IR difere da forma canônica: confira tipos, IDs/escopos, chamadas, guardas, mutabilidade, trava e catálogo/códigos de erros".into()}]);
+    }
+    Ok(())
 }

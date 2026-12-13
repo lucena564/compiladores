@@ -1,25 +1,22 @@
-# Cofre com saques fixos, máquina de estados e padrão Checks-Effects-Interactions.
-contrato: Cofre
-estados:
-  - Aberto
-  - Encerrado
-variaveis:
-  saldo: numero = 1000
-  saques: numero = 0
-  dono: endereco = "0x1111111111111111111111111111111111111111"
-funcoes:
-  sacar:
-    quando: Aberto
-    passos:
-      - exigir saldo maior que 0
-      - somar 1 em saques
-      - subtrair 100 de saldo
-      - transferir 100 para dono
-  encerrar:
-    quando: Aberto
-    passos:
-      - mudar para Encerrado
-  consultar_saldo:
-    retorna: numero
-    passos:
-      - retornar saldo
+# 04 — Verificações, estado, contabilidade e envio de Ether em wei.
+contrato Cofre {
+  estados { Aberto; Encerrado; }
+  variavel saldo: numero = 1000;
+  variavel saques: numero = 0;
+  variavel dono: endereco = "0x1111111111111111111111111111111111111111";
+
+  funcao sacar() quando Aberto somente dono {
+    exigir saldo >= 100;
+    saques = saques + 1;
+    saldo = saldo - 100;
+    transferir 100 para dono;
+  }
+
+  funcao encerrar() quando Aberto somente dono {
+    mudar para Encerrado;
+  }
+
+  funcao consultar_saldo() -> numero {
+    retornar saldo;
+  }
+}

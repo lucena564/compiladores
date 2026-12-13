@@ -1,154 +1,162 @@
-#![cfg(feature = "legacy-middle")]
-
 use contrato_simples::{
-    ast::{Type},
+    ast::Type,
+    middle::{
+        analyze,
+        ir::{ExprKindIR, Mutabilidade, Operacao},
+        validate::validate,
+    },
     parse,
-    symbol_table::SymbolTable,
-    verify::verify_ir,
 };
-
-const COUNTER: &str = include_str!("../examples/contador.contrato");
-
-#[test]
-fn symbol_table_stores_variables() {
-    let ast = parse(COUNTER).unwrap();
-
-    let table = SymbolTable::from_contract(&ast).unwrap();
-
-    assert_eq!(table.len(), 1);
-    assert!(table.contains("total"));
-    assert_eq!(table.lookup("total"), Some(&Type::Numero));
+fn ir() -> contrato_simples::middle::ir::ProgramIR {
+    analyze(
+        &parse(
+            r#"contrato C {
+      variavel x: numero = 1;
+      funcao ler() -> numero { retornar x; }
+      funcao f(n: numero) { exigir n > 0; x = n; }
+    }"#,
+        )
+        .unwrap(),
+    )
+    .unwrap()
+    .ir
 }
-
 #[test]
-fn symbol_table_rejects_duplicate_variables() {
-    let source = r#"contrato: Teste
-variaveis:
-  total: numero = 0
-  total: numero = 1
-funcoes:
-  consultar:
-    passos:
-      - retornar total
-"#;
-
-    let ast = parse(source).unwrap();
-
-    let result = SymbolTable::from_contract(&ast);
-
-    assert!(result.is_err());
+fn validates_canonical_ir_and_detects_wrong_version_or_stage_order() {
+    let value = ir();
+    assert!(validate(&value).is_ok());
+    let mut bad = value.clone();
+    bad.versao_ir = 999;
+    assert!(validate(&bad).is_err());
+    let mut bad = value;
+    bad.passes_aplicados.swap(0, 1);
+    assert!(validate(&bad).is_err());
 }
-
 #[test]
-fn valid_counter_passes_ir_verification() {
-    let ast = parse(COUNTER).unwrap();
-
-    assert!(verify_ir(&ast).is_ok());
+fn refuses_omitted_or_repeated_passes() {
+    for stages in [vec![], vec!["tipagem".into(), "tipagem".into()]] {
+        let mut bad = ir();
+        bad.passes_aplicados = stages;
+        assert!(validate(&bad).is_err());
+    }
 }
-
 #[test]
-fn rejects_unknown_variable() {
-    let source =
-        COUNTER.replace("somar 1 em total", "somar 1 em inexistente");
-
-    let ast = parse(&source).unwrap();
-
-    let result = verify_ir(&ast);
-
-    assert!(result.is_err());
-
-    let errors = result.unwrap_err();
-
-    assert!(
-        errors
-            .iter()
-            .any(|error| error.mensagem.contains("inexistente"))
-    );
+fn catches_forged_operand_type_and_missing_reference() {
+    let mut bad = ir();
+    let Operacao::Retornar { valor: Some(e) } =
+        &mut bad.contratos[0].funcoes[0].instrucoes[0].operacao
+    else {
+        panic!()
+    };
+    e.tipo = Some(Type::Texto);
+    assert!(validate(&bad).is_err());
+    let mut bad = ir();
+    let Operacao::Retornar { valor: Some(e) } =
+        &mut bad.contratos[0].funcoes[0].instrucoes[0].operacao
+    else {
+        panic!()
+    };
+    e.kind = ExprKindIR::Referencia { simbolo: u32::MAX };
+    assert!(validate(&bad).is_err());
 }
-
 #[test]
-fn rejects_wrong_value_type() {
-    let source =
-        COUNTER.replace("somar 1 em total", "somar \"texto\" em total");
-
-    let ast = parse(&source).unwrap();
-
-    let result = verify_ir(&ast);
-
-    assert!(result.is_err());
+fn catches_duplicate_symbol_ids_and_wrong_scope_binding() {
+    let mut bad = ir();
+    bad.contratos[0].funcoes[1].parametros[0].id = bad.contratos[0].variaveis[0].id;
+    assert!(validate(&bad).is_err());
+    let mut bad = ir();
+    let id = bad.contratos[0].funcoes[1].parametros[0].id;
+    let Operacao::Retornar { valor: Some(e) } =
+        &mut bad.contratos[0].funcoes[0].instrucoes[0].operacao
+    else {
+        panic!()
+    };
+    e.kind = ExprKindIR::Referencia { simbolo: id };
+    assert!(validate(&bad).is_err());
 }
-
 #[test]
-fn rejects_wrong_return_type() {
-    let source =
-        COUNTER.replace("retornar total", "retornar \"texto\"");
-
-    let ast = parse(&source).unwrap();
-
-    let result = verify_ir(&ast);
-
-    assert!(result.is_err());
+fn catches_mutability_and_lock_metadata_tampering() {
+    let mut bad = ir();
+    bad.contratos[0].funcoes[1].mutabilidade = Mutabilidade::Pura;
+    assert!(validate(&bad).is_err());
+    let mut bad = ir();
+    bad.contratos[0].trava_reentrancia = true;
+    assert!(validate(&bad).is_err());
+    let mut bad = ir();
+    bad.contratos[0].funcoes[1].protegida_contra_reentrancia = true;
+    assert!(validate(&bad).is_err());
 }
-
 #[test]
-fn rejects_return_in_function_without_return_type() {
-    let source =
-        COUNTER.replace(
-            "somar 1 em total",
-            "retornar total",
-        );
-
-    let ast = parse(&source).unwrap();
-
-    let result = verify_ir(&ast);
-
-    assert!(result.is_err());
+fn catches_error_code_and_catalog_tampering() {
+    let mut bad = ir();
+    bad.contratos[0].funcoes[1].instrucoes[0]
+        .erro
+        .as_mut()
+        .unwrap()
+        .codigo = 0;
+    assert!(validate(&bad).is_err());
+    let mut bad = ir();
+    bad.contratos[0].erros.clear();
+    assert!(validate(&bad).is_err());
 }
-
 #[test]
-fn accepts_address_initialized_with_text() {
-    let source = r#"contrato: Cadastro
-variaveis:
-  dono: endereco = "0x0000000000000000000000000000000000000000"
-funcoes:
-  consultar:
-    retorna: endereco
-    passos:
-      - retornar dono
-"#;
-
-    let ast = parse(source).unwrap();
-
-    assert!(verify_ir(&ast).is_ok());
+fn catches_injected_flags_on_user_operations() {
+    let mut bad = ir();
+    bad.contratos[0].funcoes[1].instrucoes[0].injetada = true;
+    assert!(validate(&bad).is_err());
 }
-
 #[test]
-fn rejects_function_with_missing_return() {
-    let source = r#"contrato: Teste
-variaveis:
-  total: numero = 0
-funcoes:
-  consultar:
-    retorna: numero
-    passos:
-      - somar 1 em total
-"#;
-
-    let ast = parse(source).unwrap();
-
-    let result = verify_ir(&ast);
-
-    assert!(result.is_err());
+fn catches_guard_removal_and_delivery_policy_changes() {
+    let source = r#"contrato C { estados { Aberto; Encerrado; }
+       regra Encerrado de Aberto por dono;
+       variavel dono: endereco = "0x1111111111111111111111111111111111111111";
+       funcao fechar() quando Aberto somente dono { mudar para Encerrado; }
+    }"#;
+    let valid = analyze(&parse(source).unwrap()).unwrap().ir;
+    let mut bad = valid.clone();
+    bad.contratos[0].funcoes[0].instrucoes.remove(0);
+    assert!(validate(&bad).is_err());
+    let mut bad = valid;
+    bad.contratos[0].funcoes[0].somente = None;
+    assert!(validate(&bad).is_err());
 }
-
 #[test]
-fn rejects_duplicate_functions() {
-    let source =
-        COUNTER.replace("consultar:", "incrementar:");
-
-    let ast = parse(&source).unwrap();
-
-    let result = verify_ir(&ast);
-
-    assert!(result.is_err());
+fn catches_forged_call_target_arity_and_result_type() {
+    let source="contrato C { funcao id(n: numero) -> numero { retornar n; } funcao f() -> numero { retornar id(1); } }";
+    let valid = analyze(&parse(source).unwrap()).unwrap().ir;
+    for change in 0..3 {
+        let mut bad = valid.clone();
+        let Operacao::Retornar { valor: Some(e) } =
+            &mut bad.contratos[0].funcoes[1].instrucoes[0].operacao
+        else {
+            panic!()
+        };
+        let ExprKindIR::Chamada { modulo, args, .. } = &mut e.kind else {
+            panic!()
+        };
+        match change {
+            0 => *modulo = "Desconhecido".into(),
+            1 => args.clear(),
+            _ => e.tipo = Some(Type::Logico),
+        }
+        assert!(validate(&bad).is_err());
+    }
+}
+#[test]
+fn canonical_validation_rechecks_cei_after_forged_reordering() {
+    let valid = analyze(
+        &parse(
+            r#"contrato C {
+        variavel x: numero = 1;
+        variavel destino: endereco = "0x1111111111111111111111111111111111111111";
+        funcao f() { x = 0; transferir 1 para destino; }
+    }"#,
+        )
+        .unwrap(),
+    )
+    .unwrap()
+    .ir;
+    let mut bad = valid;
+    bad.contratos[0].funcoes[0].instrucoes.swap(0, 1);
+    assert!(validate(&bad).is_err());
 }

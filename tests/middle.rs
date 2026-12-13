@@ -1,494 +1,334 @@
-#![cfg(feature = "legacy-middle")]
-
 use contrato_simples::{
-    ast::{Command, Comparator, Condition, Value},
+    ast::Type,
     middle::{
         analyze,
-        ir::{Categoria, ContratoIR, Mutabilidade, Operacao, TipoErro},
-        lower::lower,
-        passes::{self, cei, errors, reentrancy, state_machine},
-        validate::validate,
-        Diagnostico, Severidade,
+        ir::{ExprKindIR, Mutabilidade, Operacao, TipoErro},
+        passes, Severidade,
     },
     parse,
 };
 
-const COFRE: &str = include_str!("../examples/cofre.contrato");
-const COUNTER: &str = include_str!("../examples/contador.contrato");
-const ENDERECO: &str = "\"0x1111111111111111111111111111111111111111\"";
-
-fn ir_of(source: &str) -> ContratoIR {
-    analyze(&parse(source).unwrap()).unwrap().ir
+fn analyze_source(source: &str) -> contrato_simples::middle::Analise {
+    analyze(&parse(source).unwrap()).unwrap()
 }
-
-fn errors_of(source: &str) -> Vec<Diagnostico> {
-    analyze(&parse(source).unwrap()).unwrap_err()
+fn failure(source: &str, needle: &str) {
+    let errors = analyze(&parse(source).unwrap()).unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.severidade == Severidade::Erro && e.mensagem.contains(needle)),
+        "{errors:?}"
+    );
 }
-
-fn has_error(diagnosticos: &[Diagnostico], passe: &str, trecho: &str) -> bool {
-    diagnosticos.iter().any(|d| {
-        d.severidade == Severidade::Erro && d.passe == passe && d.mensagem.contains(trecho)
-    })
-}
-
-/// Contrato de uma função com os passos dados, saldo numérico e um endereço.
-fn single_function(passos: &[&str]) -> String {
-    let passos: String = passos.iter().map(|p| format!("      - {p}\n")).collect();
+fn contract(body: &str) -> String {
     format!(
-        "contrato: Teste\nvariaveis:\n  saldo: numero = 10\n  dono: endereco = {ENDERECO}\n  ativo: logico = verdadeiro\nfuncoes:\n  f:\n    passos:\n{passos}"
+        r#"contrato Cofre {{
+    variavel saldo: numero = 100;
+    variavel dono: endereco = "0x1111111111111111111111111111111111111111";
+    funcao executar(enviar: logico) {{ {body} }}
+}}"#
     )
 }
 
-fn operations(ir: &ContratoIR, funcao: &str) -> Vec<(Operacao, bool)> {
-    ir.funcoes
-        .iter()
-        .find(|f| f.nome == funcao)
-        .unwrap()
-        .instrucoes
-        .iter()
-        .map(|i| (i.operacao.clone(), i.injetada))
-        .collect()
-}
-
 #[test]
-fn parses_new_commands() {
-    let ast = parse(COFRE).unwrap();
-    assert_eq!(ast.versao_ast, 2);
-    assert_eq!(ast.estados.len(), 2);
-    assert_eq!(ast.funcoes[0].quando.as_deref(), Some("Aberto"));
-    assert_eq!(
-        ast.funcoes[0].passos[0].comando,
-        Command::Exigir {
-            condicao: Condition::Comparacao {
-                esquerda: Value::Referencia("saldo".into()),
-                operador: Comparator::Maior,
-                direita: Value::Numero("0".into()),
-            }
-        }
+fn typed_ir_covers_full_pipeline_and_mutability() {
+    let result = analyze_source(
+        r#"contrato C {
+        variavel total: numero = 0;
+        funcao literal() -> numero { retornar 1; }
+        funcao ler() -> numero { retornar total; }
+        funcao alterar(n: numero) { total = total + n; }
+    }"#,
     );
     assert_eq!(
-        ast.funcoes[0].passos[3].comando,
-        Command::Transferir {
-            valor: Value::Numero("100".into()),
-            destino: Value::Referencia("dono".into()),
-        }
-    );
-    assert_eq!(
-        ast.funcoes[1].passos[0].comando,
-        Command::MudarEstado {
-            estado: "Encerrado".into()
-        }
-    );
-
-    for (texto, operador) in [
-        ("igual a", Comparator::Igual),
-        ("diferente de", Comparator::Diferente),
-        ("menor que", Comparator::Menor),
-        ("maior ou igual a", Comparator::MaiorOuIgual),
-        ("menor ou igual a", Comparator::MenorOuIgual),
-    ] {
-        let ast = parse(&single_function(&[&format!("exigir saldo {texto} 1")])).unwrap();
-        let Command::Exigir {
-            condicao: Condition::Comparacao { operador: lido, .. },
-        } = &ast.funcoes[0].passos[0].comando
-        else {
-            panic!("{texto}");
-        };
-        assert_eq!(*lido, operador);
-    }
-}
-
-#[test]
-fn keyword_prefixes_are_reserved() {
-    // "retorna" é prefixo de "retornar"; ambos devem ser reservados.
-    assert!(parse(&COUNTER.replace("total", "retornar")).is_err());
-    assert!(parse(&COUNTER.replace("total", "retorna")).is_err());
-}
-
-#[test]
-fn full_pipeline_accepts_examples_and_records_passes() {
-    for source in [
-        COFRE,
-        COUNTER,
-        include_str!("../examples/cadastro.contrato"),
-    ] {
-        let ir = ir_of(source);
-        assert_eq!(
-            ir.passes_aplicados,
-            [
-                passes::TIPAGEM,
-                passes::MAQUINA_DE_ESTADOS,
-                passes::CHECKS_EFFECTS_INTERACTIONS,
-                passes::REENTRANCIA,
-                passes::TRATAMENTO_DE_ERROS,
-            ]
-        );
-        assert!(validate(&ir).is_ok());
-    }
-}
-
-#[test]
-fn rejects_invalid_examples() {
-    let reentrancia = errors_of(include_str!("../examples/invalidos/reentrancia.contrato"));
-    assert!(has_error(
-        &reentrancia,
-        passes::CHECKS_EFFECTS_INTERACTIONS,
-        "após a interação externa"
-    ));
-    let estados = errors_of(include_str!(
-        "../examples/invalidos/estado_inalcancavel.contrato"
-    ));
-    assert!(has_error(
-        &estados,
-        passes::MAQUINA_DE_ESTADOS,
-        "'Pago' é inalcançável"
-    ));
-}
-
-#[test]
-fn typing_errors_stop_before_semantic_passes() {
-    let diagnosticos = errors_of(&COFRE.replace("quando: Aberto", "quando: Fechado"));
-    assert!(has_error(
-        &diagnosticos,
-        passes::TIPAGEM,
-        "estado 'Fechado' não foi declarado"
-    ));
-    assert!(diagnosticos.iter().all(|d| d.passe == passes::TIPAGEM));
-
-    let diagnosticos = errors_of(&COFRE.replace("mudar para Encerrado", "mudar para Fim"));
-    assert!(has_error(&diagnosticos, passes::TIPAGEM, "'Fim'"));
-}
-
-#[test]
-fn typing_checks_new_commands() {
-    for (passo, trecho) in [
-        ("exigir saldo", "esperado Logico"),
-        ("exigir ativo maior que 1", "esperado Numero"),
-        ("exigir saldo igual a verdadeiro", "esperado Numero"),
-        ("subtrair 1 de dono", "não é do tipo numero"),
-        ("transferir verdadeiro para dono", "esperado Numero"),
-        ("transferir 1 para saldo", "esperado Endereco"),
-        ("transferir 1 para \"0x12\"", "endereço inválido"),
-    ] {
-        let diagnosticos = errors_of(&single_function(&[passo]));
-        assert!(
-            has_error(&diagnosticos, passes::TIPAGEM, trecho),
-            "{passo}: {diagnosticos:?}"
-        );
-    }
-    // Literal válido e comparação entre endereços são aceitos.
-    ir_of(&single_function(&[
-        &format!("exigir dono diferente de {ENDERECO}"),
-        &format!("transferir 1 para {ENDERECO}"),
-    ]));
-}
-
-#[test]
-fn text_variable_is_not_an_address() {
-    let source = "contrato: T\nvariaveis:\n  nome: texto = \"x\"\nfuncoes:\n  f:\n    passos:\n      - transferir 1 para nome\n";
-    assert!(has_error(
-        &errors_of(source),
-        passes::TIPAGEM,
-        "esperado Endereco"
-    ));
-}
-
-#[test]
-fn state_guard_is_injected_first() {
-    let ir = ir_of(COFRE);
-    let ops = operations(&ir, "encerrar");
-    assert_eq!(
-        ops[0],
-        (
-            Operacao::ExigirEstado {
-                estado: "Aberto".into()
-            },
-            true
-        )
-    );
-    assert!(operations(&ir, "consultar_saldo")
-        .iter()
-        .all(|(op, _)| !matches!(op, Operacao::ExigirEstado { .. })));
-}
-
-#[test]
-fn state_machine_rules() {
-    let duas = COFRE.replace(
-        "      - mudar para Encerrado",
-        "      - mudar para Encerrado\n      - mudar para Aberto",
-    );
-    assert!(has_error(
-        &errors_of(&duas),
-        passes::MAQUINA_DE_ESTADOS,
-        "mais de uma vez"
-    ));
-
-    // Sem guarda, a transição vale a partir de qualquer estado.
-    let sem_guarda = include_str!("../examples/invalidos/estado_inalcancavel.contrato").replace(
-        "      - definir valor como 0",
-        "      - definir valor como 0\n  quitar:\n    passos:\n      - mudar para Pago",
-    );
-    ir_of(&sem_guarda);
-
-    let redundante =
-        analyze(&parse(&COFRE.replace("mudar para Encerrado", "mudar para Aberto")).unwrap());
-    let diagnosticos = match redundante {
-        Ok(analise) => analise.avisos,
-        Err(erros) => erros,
-    };
-    assert!(diagnosticos
-        .iter()
-        .any(|d| d.severidade == Severidade::Aviso && d.mensagem.contains("redundante")));
-}
-
-#[test]
-fn cei_order_is_enforced() {
-    let transferir = format!("transferir 1 para {ENDERECO}");
-    let casos = [
-        (
-            vec!["subtrair 1 de saldo", "exigir ativo"],
-            "a verificação deve vir antes",
-        ),
-        (
-            vec![transferir.as_str(), "exigir ativo"],
-            "a verificação deve vir antes",
-        ),
-        (
-            vec![transferir.as_str(), "definir ativo como falso"],
-            "após a interação externa",
-        ),
-    ];
-    for (passos, trecho) in casos {
-        let diagnosticos = errors_of(&single_function(&passos));
-        assert!(
-            has_error(&diagnosticos, passes::CHECKS_EFFECTS_INTERACTIONS, trecho),
-            "{passos:?}"
-        );
-    }
-
-    let apos_retorno = COUNTER.replace(
-        "      - retornar total",
-        "      - retornar total\n      - somar 1 em total",
-    );
-    assert!(has_error(
-        &errors_of(&apos_retorno),
-        passes::CHECKS_EFFECTS_INTERACTIONS,
-        "inalcançável"
-    ));
-
-    ir_of(&single_function(&[
-        "exigir ativo",
-        "definir ativo como falso",
-        &format!("transferir 1 para {ENDERECO}"),
-        &format!("transferir 2 para {ENDERECO}"),
-    ]));
-}
-
-#[test]
-fn mutability_is_inferred() {
-    let source = "contrato: M\nvariaveis:\n  x: numero = 0\nfuncoes:\n  pura:\n    retorna: numero\n    passos:\n      - retornar 7\n  leitura:\n    retorna: numero\n    passos:\n      - retornar x\n  escrita:\n    passos:\n      - somar 1 em x\n";
-    let ir = ir_of(source);
-    let m: Vec<Mutabilidade> = ir.funcoes.iter().map(|f| f.mutabilidade).collect();
-    assert_eq!(
-        m,
-        [
-            Mutabilidade::Pura,
-            Mutabilidade::Leitura,
-            Mutabilidade::Escrita
+        result.ir.passes_aplicados,
+        vec![
+            passes::TIPAGEM,
+            passes::MAQUINA_DE_ESTADOS,
+            passes::CHECKS_EFFECTS_INTERACTIONS,
+            passes::REENTRANCIA,
+            passes::TRATAMENTO_DE_ERROS
         ]
     );
+    let fs = &result.ir.contratos[0].funcoes;
+    assert_eq!(fs[0].mutabilidade, Mutabilidade::Pura);
+    assert_eq!(fs[1].mutabilidade, Mutabilidade::Leitura);
+    assert_eq!(fs[2].mutabilidade, Mutabilidade::Escrita);
+    assert_eq!(
+        result.ir.contratos[0].variaveis[0].inicial.tipo,
+        Some(Type::Numero)
+    );
 }
 
 #[test]
-fn reentrancy_lock_marks_only_interacting_functions() {
-    let ir = ir_of(COFRE);
-    assert!(ir.trava_reentrancia);
-    let protegidas: Vec<&str> = ir
-        .funcoes
+fn caller_and_local_shadowing_have_distinct_resolved_ids() {
+    let result = analyze_source(
+        r#"contrato C {
+        variavel x: numero = 1;
+        funcao f(x: numero) -> numero {
+            se verdadeiro { variavel x: numero = 2; exigir x > 0; }
+            retornar x;
+        }
+    }"#,
+    );
+    let c = &result.ir.contratos[0];
+    let f = &c.funcoes[0];
+    assert_ne!(c.variaveis[0].id, f.parametros[0].id);
+    let Operacao::Se { entao, .. } = &f.instrucoes[0].operacao else {
+        panic!()
+    };
+    let Operacao::Declarar { simbolo, .. } = &entao[0].operacao else {
+        panic!()
+    };
+    assert_ne!(*simbolo, f.parametros[0].id);
+    let Operacao::Retornar { valor: Some(value) } = &f.instrucoes[1].operacao else {
+        panic!()
+    };
+    assert!(matches!(value.kind,ExprKindIR::Referencia{simbolo} if simbolo==f.parametros[0].id));
+}
+
+#[test]
+fn permits_local_arithmetic_before_checks_because_locals_are_not_storage() {
+    analyze_source(&contract(
+        "variavel n: numero = saldo + 1; n = n + 1; exigir n > 0;",
+    ));
+}
+
+#[test]
+fn rejects_state_effect_after_transfer_and_check_after_effect() {
+    failure(
+        &contract("transferir 1 para dono; saldo = saldo - 1;"),
+        "efeito ocorre após",
+    );
+    failure(
+        &contract("saldo = saldo - 1; exigir saldo > 0;"),
+        "verificação deve vir antes",
+    );
+}
+
+#[test]
+fn checks_separate_paths_then_merges_at_following_instruction() {
+    analyze_source(&contract(
+        "se enviar { transferir 1 para dono; } senao { saldo = saldo + 1; }",
+    ));
+    failure(
+        &contract(
+            "se enviar { transferir 1 para dono; } senao { saldo = saldo + 1; } saldo = saldo + 2;",
+        ),
+        "efeito ocorre após",
+    );
+}
+
+#[test]
+fn terminated_branch_does_not_contaminate_following_path() {
+    analyze_source(&contract(
+        "se enviar { transferir 1 para dono; retornar; } saldo = saldo + 1;",
+    ));
+}
+
+#[test]
+fn loops_consider_effects_of_later_iterations() {
+    failure(
+        &contract("enquanto enviar { saldo = saldo - 1; transferir 1 para dono; }"),
+        "efeito ocorre após",
+    );
+    analyze_source(&contract(
+        "variavel n: numero = 0; enquanto n < 3 { n = n + 1; } exigir n == 3;",
+    ));
+}
+
+#[test]
+fn propagates_effects_through_calls_and_recursive_fixed_point() {
+    let result = analyze_source(
+        r#"contrato C {
+        variavel saldo: numero = 0;
+        funcao chamar(n: numero) { se n > 0 { alterar(n - 1); } }
+        funcao alterar(n: numero) { saldo = saldo + 1; chamar(n); }
+        funcao consultar() -> numero { retornar saldo; }
+        funcao ler_indireto() -> numero { retornar consultar(); }
+    }"#,
+    );
+    let fs = &result.ir.contratos[0].funcoes;
+    assert_eq!(fs[0].mutabilidade, Mutabilidade::Escrita);
+    assert_eq!(fs[1].mutabilidade, Mutabilidade::Escrita);
+    assert_eq!(fs[3].mutabilidade, Mutabilidade::Leitura);
+}
+
+#[test]
+fn effectful_call_after_transfer_is_rejected() {
+    let source = r#"contrato C {
+        variavel x: numero = 0;
+        variavel destino: endereco = "0x1111111111111111111111111111111111111111";
+        funcao alterar() { x = 1; }
+        funcao enviar() { transferir 1 para destino; alterar(); }
+    }"#;
+    failure(source, "efeito ocorre após");
+}
+
+#[test]
+fn effectful_calls_are_only_allowed_as_isolated_commands() {
+    for usage in [
+        "variavel n: numero = alterar();",
+        "exigir alterar() > 0;",
+        "retornar alterar();",
+    ] {
+        let source=format!("contrato C {{ variavel x: numero = 0; funcao alterar() -> numero {{ x = x + 1; retornar x; }} funcao f() -> numero {{ {usage} {} }} }}",if usage.starts_with("retornar"){""}else{"retornar 0;"});
+        failure(&source, "comando isolado");
+    }
+}
+
+#[test]
+fn library_calls_are_qualified_and_address_literals_typed_contextually() {
+    let result = analyze_source(
+        r#"biblioteca Math { funcao soma(x: numero, y: numero) -> numero { retornar x + y; } }
+    contrato C {
+        importar Math;
+        variavel dono: endereco = "0x1111111111111111111111111111111111111111";
+        funcao f() -> numero { exigir dono == "0x1111111111111111111111111111111111111111"; retornar Math.soma(1,2); }
+    }"#,
+    );
+    let f = &result.ir.contratos[0].funcoes[0];
+    let Operacao::Retornar { valor: Some(value) } = &f.instrucoes[1].operacao else {
+        panic!()
+    };
+    assert!(
+        matches!(&value.kind,ExprKindIR::Chamada{modulo,funcao,..} if modulo=="Math"&&funcao=="soma")
+    );
+    let Operacao::Exigir { condicao } = &f.instrucoes[0].operacao else {
+        panic!()
+    };
+    let ExprKindIR::Binaria { direita, .. } = &condicao.kind else {
+        panic!()
+    };
+    assert_eq!(direita.tipo, Some(Type::Endereco));
+}
+
+const ENTREGA: &str = r#"contrato Entrega {
+    estados { Aguardando; Enviado; Entregue; Aceito; }
+    regra Aceito de Entregue por cliente;
+    variavel transportadora: endereco = "0x1111111111111111111111111111111111111111";
+    variavel cliente: endereco = "0x2222222222222222222222222222222222222222";
+    variavel pendentes: numero = 100;
+    funcao enviar() quando Aguardando somente transportadora { mudar para Enviado; }
+    funcao entregar(n: numero) quando Enviado somente transportadora {
+        exigir n > 0;
+        exigir n <= pendentes;
+        pendentes = pendentes - n;
+        se pendentes == 0 { mudar para Entregue; }
+    }
+    funcao aceitar() quando Entregue somente cliente { mudar para Aceito; }
+}"#;
+
+#[test]
+fn injects_state_and_authorization_guards_and_preserves_delivery_policy() {
+    let result = analyze_source(ENTREGA);
+    let c = &result.ir.contratos[0];
+    let aceitar = &c.funcoes[2];
+    assert!(aceitar.instrucoes[0].injetada && aceitar.instrucoes[1].injetada);
+    assert!(
+        matches!(&aceitar.instrucoes[0].operacao,Operacao::ExigirEstado{estado} if estado=="Entregue")
+    );
+    assert!(
+        matches!(&aceitar.instrucoes[1].operacao,Operacao::ExigirChamador{simbolo} if *simbolo==c.variaveis[1].id)
+    );
+    assert_eq!(c.regras_de_transicao[0].chamador, c.variaveis[1].id);
+    assert!(c.erros.contains(&TipoErro::EstadoInvalido));
+    assert!(c.erros.contains(&TipoErro::ChamadorNaoAutorizado));
+}
+
+#[test]
+fn rejects_bypass_inside_nested_conditional_and_mutation_of_policy_owner() {
+    failure(
+        &ENTREGA.replace("mudar para Entregue;", "mudar para Aceito;"),
+        "exige",
+    );
+    failure(
+        &ENTREGA.replace(
+            "mudar para Enviado;",
+            "cliente = transportadora; mudar para Enviado;",
+        ),
+        "não pode ser alterad",
+    );
+}
+
+#[test]
+fn unreachable_states_and_repeated_transitions_fail_at_state_pass() {
+    failure(
+        "contrato C { estados { Aberto; Fechado; } funcao f() {} }",
+        "inalcançável",
+    );
+    failure("contrato C { estados { Aberto; Fechado; } funcao f() { mudar para Fechado; mudar para Aberto; } }","mais de uma transição");
+    failure("contrato C { estados { Aberto; Fechado; } funcao f() { enquanto verdadeiro { mudar para Fechado; } } }","dentro de laço");
+}
+
+#[test]
+fn all_writing_entry_points_share_lock_when_any_function_can_transfer() {
+    let source = r#"contrato C {
+        variavel saldo: numero = 10;
+        variavel destino: endereco = "0x1111111111111111111111111111111111111111";
+        funcao enviar() { saldo = saldo - 1; transferir 1 para destino; }
+        funcao alterar() { saldo = 0; }
+        funcao indireta() { enviar(); }
+        funcao ler() -> numero { retornar saldo; }
+    }"#;
+    let result = analyze_source(source);
+    let c = &result.ir.contratos[0];
+    assert!(c.trava_reentrancia);
+    assert!(c.funcoes[..3]
         .iter()
-        .filter(|f| f.protegida_contra_reentrancia)
-        .map(|f| f.nome.as_str())
-        .collect();
-    assert_eq!(protegidas, ["sacar"]);
-
-    let ir = ir_of(COUNTER);
-    assert!(!ir.trava_reentrancia);
-    assert!(ir.erros.is_empty());
+        .all(|f| f.protegida_contra_reentrancia));
+    assert!(!c.funcoes[3].protegida_contra_reentrancia);
+    for error in [
+        TipoErro::TransferenciaFalhou,
+        TipoErro::SaldoInsuficiente,
+        TipoErro::ChamadaReentrante,
+    ] {
+        assert!(c.erros.contains(&error));
+    }
 }
 
 #[test]
-fn reentrancy_warns_about_altered_transfer_value() {
-    let analise = analyze(
-        &parse(&single_function(&[
-            "definir saldo como 0",
-            "transferir saldo para dono",
-        ]))
-        .unwrap(),
-    )
-    .unwrap();
-    assert!(analise
+fn zero_transfer_is_warning_not_compilation_failure() {
+    let result = analyze_source(&contract("transferir 0 para dono;"));
+    assert!(result
         .avisos
         .iter()
-        .any(|d| d.passe == passes::REENTRANCIA && d.mensagem.contains("depois de alterá-la")));
+        .any(|d| d.severidade == Severidade::Aviso && d.mensagem.contains("zero")));
 }
 
 #[test]
-fn balance_check_is_hoisted_before_unrelated_effects() {
-    let ops = operations(&ir_of(COFRE), "sacar");
-    let categorias: Vec<&str> = ops
+fn error_codes_are_unique_across_modules_and_nested_blocks() {
+    let result = analyze_source(
+        r#"biblioteca L { funcao positivo(n: numero) -> numero { exigir n > 0; retornar n; } }
+    contrato C { importar L; funcao f(n: numero) { exigir n > 0; se n > 1 { exigir n < 10; } } }"#,
+    );
+    let mut codes = Vec::new();
+    for f in result
+        .ir
+        .bibliotecas
         .iter()
-        .map(|(op, injetada)| match (op, injetada) {
-            (Operacao::ExigirEstado { .. }, _) => "guarda",
-            (Operacao::Exigir { .. }, true) => "saldo",
-            (Operacao::Exigir { .. }, false) => "exigir",
-            (Operacao::Somar { .. }, _) => "somar",
-            (Operacao::Subtrair { .. }, _) => "subtrair",
-            (Operacao::Transferir { .. }, _) => "transferir",
-            _ => "outro",
-        })
-        .collect();
-    assert_eq!(
-        categorias,
-        [
-            "guarda",
-            "exigir",
-            "saldo",
-            "somar",
-            "subtrair",
-            "transferir"
-        ]
-    );
-}
-
-#[test]
-fn balance_check_stays_after_write_to_same_variable() {
-    let ops = operations(
-        &ir_of(&single_function(&[
-            "somar 5 em saldo",
-            "subtrair 12 de saldo",
-        ])),
-        "f",
-    );
-    assert!(matches!(ops[0].0, Operacao::Somar { .. }));
-    assert!(matches!(
-        (&ops[1].0, ops[1].1),
-        (Operacao::Exigir { .. }, true)
-    ));
-    assert!(matches!(ops[2].0, Operacao::Subtrair { .. }));
-}
-
-#[test]
-fn redundant_balance_check_is_not_injected() {
-    for condicao in ["saldo maior ou igual a 3", "3 menor ou igual a saldo"] {
-        let ir = ir_of(&single_function(&[
-            &format!("exigir {condicao}"),
-            "subtrair 3 de saldo",
-        ]));
-        let ops = operations(&ir, "f");
-        assert_eq!(
-            ops.iter().filter(|(_, injetada)| *injetada).count(),
-            0,
-            "{condicao}"
-        );
-    }
-}
-
-#[test]
-fn every_revert_point_has_unique_error_code() {
-    let ir = ir_of(COFRE);
-    let pontos: Vec<(TipoErro, u32)> = ir
-        .funcoes
-        .iter()
-        .flat_map(|f| &f.instrucoes)
-        .filter_map(|i| i.erro.map(|e| (e.tipo, e.codigo)))
-        .collect();
-    assert_eq!(
-        pontos,
-        [
-            (TipoErro::EstadoInvalido, 1),
-            (TipoErro::CondicaoNaoAtendida, 2),
-            (TipoErro::SaldoInsuficiente, 3),
-            (TipoErro::TransferenciaFalhou, 4),
-            (TipoErro::EstadoInvalido, 5),
-        ]
-    );
-    let catalogo: Vec<TipoErro> = ir.erros.iter().map(|e| e.tipo).collect();
-    assert_eq!(
-        catalogo,
-        [
-            TipoErro::EstadoInvalido,
-            TipoErro::CondicaoNaoAtendida,
-            TipoErro::SaldoInsuficiente,
-            TipoErro::TransferenciaFalhou,
-            TipoErro::ChamadaReentrante,
-        ]
-    );
-}
-
-#[test]
-fn passes_run_in_isolation_on_lowered_ir() {
-    let mut ir = lower(&parse(COFRE).unwrap());
-    let mut diagnosticos = Vec::new();
-    ir = state_machine::run(ir, &mut diagnosticos);
-    ir = cei::run(ir, &mut diagnosticos);
-    ir = reentrancy::run(ir, &mut diagnosticos);
-    ir = errors::run(ir, &mut diagnosticos);
-    assert!(diagnosticos.is_empty());
-    let mut esperado = ir_of(COFRE);
-    esperado.passes_aplicados.clear();
-    assert_eq!(ir, esperado);
-}
-
-#[test]
-fn validator_detects_regressions() {
-    let valid = ir_of(COFRE);
-
-    let mut sem_guarda = valid.clone();
-    sem_guarda.funcoes[1].instrucoes.remove(0);
-    assert!(validate(&sem_guarda).is_err());
-
-    let mut categoria_errada = valid.clone();
-    categoria_errada.funcoes[0].instrucoes[1].categoria = Categoria::Efeito;
-    assert!(validate(&categoria_errada).is_err());
-
-    let mut sem_catalogo = valid.clone();
-    sem_catalogo.erros.clear();
-    assert!(validate(&sem_catalogo).is_err());
-
-    let mut sem_trava = valid.clone();
-    sem_trava.funcoes[0].protegida_contra_reentrancia = false;
-    assert!(validate(&sem_trava).is_err());
-
-    let mut referencia_solta = valid.clone();
-    if let Operacao::Subtrair { destino, .. } =
-        &mut referencia_solta.funcoes[0].instrucoes[4].operacao
+        .flat_map(|l| &l.funcoes)
+        .chain(result.ir.contratos.iter().flat_map(|c| &c.funcoes))
     {
-        *destino = "fantasma".into();
+        contrato_simples::middle::ir::visitar(&f.instrucoes, &mut |i| {
+            if let Some(e) = i.erro {
+                codes.push(e.codigo);
+            }
+        });
     }
-    assert!(validate(&referencia_solta).is_err());
-
-    // Antes do passe de erros, a ausência de erro associado é legítima.
-    let mut parcial = lower(&parse(COFRE).unwrap());
-    parcial.passes_aplicados.push(passes::TIPAGEM.into());
-    assert!(validate(&parcial).is_ok());
+    assert_eq!(codes, vec![1, 2, 3]);
 }
 
 #[test]
-fn cli_emits_ir_or_semantic_errors() {
-    let bin = env!("CARGO_BIN_EXE_contrato-simples");
-    let ok = std::process::Command::new(bin)
-        .args(["--ir", "examples/cofre.contrato"])
-        .output()
-        .unwrap();
-    assert!(ok.status.success());
-    let json: serde_json::Value = serde_json::from_slice(&ok.stdout).unwrap();
-    assert_eq!(json["versao_ir"], 1);
+fn invalid_ast_is_reported_instead_of_panicking_at_lowering_boundary() {
+    let mut ast = parse("contrato C { funcao f() {} }").unwrap();
+    ast.versao_ast = 999;
+    assert!(contrato_simples::middle::lower::lower(&ast).is_err());
+}
 
-    let err = std::process::Command::new(bin)
-        .args(["--ir", "examples/invalidos/reentrancia.contrato"])
-        .output()
-        .unwrap();
-    assert!(!err.status.success());
-    assert!(err.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&err.stderr).contains("checks_effects_interactions"));
+#[test]
+fn transition_limit_includes_helpers_recursion_and_loop_calls() {
+    failure("contrato C { estados { Aberto; Fechado; } funcao mover() { mudar para Fechado; } funcao f() { mover(); mudar para Aberto; } }","mais de uma transição");
+    failure("contrato C { estados { Aberto; Fechado; } funcao mover() { mudar para Fechado; mover(); } }","mais de uma transição");
+    failure("contrato C { estados { Aberto; Fechado; } funcao mover() { mudar para Fechado; } funcao f() { enquanto verdadeiro { mover(); } } }","dentro de laço");
 }
